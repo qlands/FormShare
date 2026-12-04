@@ -2276,14 +2276,18 @@ def test_an_unassigned_case_goes_to_its_registrar_or_to_whoever_held_it(
 def test_a_case_is_reassigned_by_a_person_and_audited_as_them():
     """Only the Case Explorer reassigns (owner, 2026-10-18): the submission's
     _assigned_to, under the person's name, and nothing when it is theirs."""
+    from formshare.processes.audit_triggers import CLEAR_AUDIT, SET_AUDIT
+
     session = _AuditSession(None)
     assert cm.reassign_case(_Req(session), "FS_abc", "r1", "ben", "carlos")
     (who, set_user), (statement, params), (nobody, _) = session.statements
-    assert who == "SET @odktools_current_user = :u" and set_user == {"u": "carlos"}
+    # With no reason: one left on the connection is never recorded with it
+    assert who == SET_AUDIT and set_user == {"user": "carlos", "reason": None}
     assert statement.startswith("UPDATE `FS_abc`.`maintable` SET `_assigned_to`")
     assert "NOT (`_assigned_to` <=> :assignee)" in statement
     assert params == {"assignee": "ben", "rowuuid": "r1"}
-    assert nobody == "SET @odktools_current_user = NULL"
+    # Cleared before the commit (test_32 has the order)
+    assert nobody == CLEAR_AUDIT
 
     class _Refusing(_AuditSession):
         def execute(self, statement, params=None):

@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 import paginate
 from formshare import plugins as p
 from formshare.processes.actions.server import take_back_runs
+from formshare.processes.audit_triggers import audited_as
 import pandas as pd
 from PIL import Image
 from formshare.models.formshare import Submission, Jsonlog
@@ -1840,25 +1841,29 @@ def delete_submission(
         return False, message
 
     # Remove the submission from the repository. The audit log names who
-    # asked for it: user is the project's owner, whoever deletes.
-    request.dbsession.execute(
-        sqlalchemy_text("SET @odktools_current_user = :user"), {"user": deleted_by}
-    )
-    request.dbsession.execute(
-        sqlalchemy_text("SET @odktools_update_reason = :reason"), {"reason": reason}
-    )
+    # asked for it, and why: deleted_by is the person deleting, not the
+    # project's owner (user), since 2026-11-01.
+    # Both are cleared before the commit or the rollback (audited_as): the
+    # request's connection goes back to the pool, and they would be recorded
+    # with the next change made on it.
     try:
-        # What the form's actions wrote for this submission goes with it,
-        # in the same transaction as the delete (formshare.md 8.4).
-        take_back_runs(request, project, main_rowuuid=row_uuid)
-        request.dbsession.execute(
-            sqlalchemy_text(
-                "DELETE FROM {}.maintable WHERE rowuuid = :rowuuid".format(
-                    _quoted(schema)
-                )
-            ),
-            {"rowuuid": row_uuid},
-        )
+        with audited_as(
+            request.dbsession,
+            deleted_by,
+            reason,
+            "deleting submission {}".format(row_uuid),
+        ):
+            # What the form's actions wrote for this submission goes with it,
+            # in the same transaction as the delete (formshare.md 8.4).
+            take_back_runs(request, project, main_rowuuid=row_uuid)
+            request.dbsession.execute(
+                sqlalchemy_text(
+                    "DELETE FROM {}.maintable WHERE rowuuid = :rowuuid".format(
+                        _quoted(schema)
+                    )
+                ),
+                {"rowuuid": row_uuid},
+            )
         request.dbsession.commit()
     except IntegrityError:
         request.dbsession.rollback()
@@ -1875,18 +1880,6 @@ def delete_submission(
                 "delete any related follow-up submissions before deleting this submission.".format(
                     row_uuid
                 )
-            )
-    finally:
-        # The request's connection goes back to the pool, and a reason left
-        # set on it would be recorded with the next change made there.
-        try:
-            request.dbsession.execute(
-                sqlalchemy_text("SET @odktools_update_reason = NULL")
-            )
-        except Exception as e:
-            log.error(
-                "Could not clear the reason after deleting submission {}: "
-                "{}".format(row_uuid, str(e))
             )
 
     odk_dir = get_odk_path(request)
@@ -2168,11 +2161,17 @@ def delete_all_submission(request, user, project, form, deleted_by):
         os.makedirs(os.path.join(odk_dir, *paths))
 
         # What the form's actions wrote goes with its submissions (formshare.md
-        # 8.4). Committed before the TRUNCATE, which commits on its own.
-        request.dbsession.execute(
-            sqlalchemy_text("SET @odktools_current_user = :u"), {"u": user}
-        )
-        take_back_runs(request, project, schema=schema)
+        # 8.4). Committed before the TRUNCATE, which commits on its own. It is
+        # audited as the person deleting (deleted_by), as a single deletion is,
+        # not as the project's owner (user); and cleared before the commit
+        # (audited_as).
+        with audited_as(
+            request.dbsession,
+            deleted_by,
+            None,
+            "taking back the actions of form {}".format(form),
+        ):
+            take_back_runs(request, project, schema=schema)
         request.dbsession.commit()
 
         # TRUNCATE is orders of magnitude faster than DELETE for large tables
@@ -2180,21 +2179,26 @@ def delete_all_submission(request, user, project, form, deleted_by):
         # Child tables are handled automatically by truncating the whole schema.
         # FOREIGN_KEY_CHECKS is disabled so we can truncate in any order without
         # having to resolve the parent→child hierarchy. It is session-scoped so
-        # it does not affect other connections.
+        # it does not affect other connections, but the connection goes back to
+        # the pool: it is turned on again whatever happens, before the
+        # transaction ends, or later writes on that connection would skip
+        # every foreign key.
         # Lookup tables (lkp*) are excluded — they hold form definition data
         # populated at deploy time and must not be cleared with submissions.
         request.dbsession.execute(sqlalchemy_text("SET FOREIGN_KEY_CHECKS = 0"))
-        tables = request.dbsession.execute(
-            sqlalchemy_text("SHOW TABLES FROM `{}`".format(schema))
-        ).fetchall()
-        for (table_name,) in tables:
-            if not table_name.startswith("lkp"):
-                request.dbsession.execute(
-                    sqlalchemy_text(
-                        "TRUNCATE TABLE `{}`.`{}`".format(schema, table_name)
+        try:
+            tables = request.dbsession.execute(
+                sqlalchemy_text("SHOW TABLES FROM `{}`".format(schema))
+            ).fetchall()
+            for (table_name,) in tables:
+                if not table_name.startswith("lkp"):
+                    request.dbsession.execute(
+                        sqlalchemy_text(
+                            "TRUNCATE TABLE `{}`.`{}`".format(schema, table_name)
+                        )
                     )
-                )
-        request.dbsession.execute(sqlalchemy_text("SET FOREIGN_KEY_CHECKS = 1"))
+        finally:
+            request.dbsession.execute(sqlalchemy_text("SET FOREIGN_KEY_CHECKS = 1"))
         request.dbsession.commit()
 
         log.info(

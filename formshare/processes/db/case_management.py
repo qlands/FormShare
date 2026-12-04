@@ -62,6 +62,7 @@ from formshare.models import (
     map_from_schema,
 )
 from formshare.processes.logging.loggerclass import SecretLogger
+from formshare.processes.audit_triggers import audited_as
 from formshare.processes.storage import delete_stream
 from formshare.processes.db.assistant import get_assistant_login
 from formshare.processes.db.form_deletion import form_being_deleted
@@ -1066,18 +1067,20 @@ def reassign_case(request, schema, rowuuid, assignee, user):
     the column read-only, and actions cannot write it. A list in mode
     assigned_to serves the case to its new assistant at their next pull,
     since the audited change makes it stale. Writes nothing when the case is
-    theirs already. Returns whether it succeeded."""
+    theirs already. Returns whether it succeeded. The audit's user is
+    cleared before the commit or the rollback, a refusal too (audited_as)."""
     try:
-        request.dbsession.execute(text("SET @odktools_current_user = :u"), {"u": user})
-        request.dbsession.execute(
-            text(
-                "UPDATE {}.`maintable` SET `_assigned_to` = :assignee "
-                "WHERE `rowuuid` = :rowuuid "
-                "AND NOT (`_assigned_to` <=> :assignee)".format(_quoted(schema))
-            ),
-            {"assignee": assignee, "rowuuid": rowuuid},
-        )
-        request.dbsession.execute(text("SET @odktools_current_user = NULL"))
+        with audited_as(
+            request.dbsession, user, None, "reassigning case {}".format(rowuuid)
+        ):
+            request.dbsession.execute(
+                text(
+                    "UPDATE {}.`maintable` SET `_assigned_to` = :assignee "
+                    "WHERE `rowuuid` = :rowuuid "
+                    "AND NOT (`_assigned_to` <=> :assignee)".format(_quoted(schema))
+                ),
+                {"assignee": assignee, "rowuuid": rowuuid},
+            )
         request.dbsession.commit()
         return True
     except Exception as e:
@@ -3020,13 +3023,18 @@ def add_table_property(
             )
         )
         # Audit first, so the backfill is recorded under the owner who
-        # defined the property, like any office edit.
+        # defined the property, like any office edit. The audit's user is
+        # cleared before anything ends the transaction (audited_as).
         audited, message = regenerate_properties_audit(request, schema, table_name)
         if not audited:
             return False, message
-        request.dbsession.execute("SET @odktools_current_user = :u", {"u": user})
-        request.dbsession.execute(backfill_sql(schema, table_name))
-        request.dbsession.execute("SET @odktools_current_user = NULL")
+        with audited_as(
+            request.dbsession,
+            user,
+            None,
+            "filling property {} of {}.{}".format(property_name, schema, table_name),
+        ):
+            request.dbsession.execute(backfill_sql(schema, table_name))
         _install_creation_trigger(request, schema, table_name, True)
     except Exception as e:
         request.dbsession.rollback()

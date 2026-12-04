@@ -5,9 +5,10 @@ failing after the change neither undoes it nor keeps the others from hearing
 of it. The steps change_reasons.py run the same through the application.
 
 A deletion runs here against a session that runs no SQL and remembers every
-statement, as test_02 does: a submission that is not there, and the reason
-cleared from the request's pooled connection after a deletion, refused or
-not, and even when clearing it fails. So does the multi-select editor's
+statement, as test_02 does: a submission that is not there, and who and why
+cleared from the request's connection before its transaction ends, for a
+deletion refused or not, and even when clearing them fails (test_32 says
+why it must be before). So does the multi-select editor's
 search for its row, which the address names, and its refusals that need no
 connection; and a multi-select's answer is read as the API reads it.
 """
@@ -18,6 +19,8 @@ import pytest
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from formshare import plugins as p
+from formshare.processes import audit_triggers
+from formshare.processes.audit_triggers import CLEAR_AUDIT, SET_AUDIT
 from formshare.processes.submission import api
 from formshare.processes.submission.api import (
     REASON_FIELD,
@@ -185,6 +188,10 @@ def deletion(monkeypatch, tmp_path):
         "log",
         types.SimpleNamespace(error=state["errors"].append, info=lambda message: None),
     )
+    # The clearing of who and why logs from its own module
+    monkeypatch.setattr(
+        audit_triggers, "log", types.SimpleNamespace(error=state["errors"].append)
+    )
     return state
 
 
@@ -209,7 +216,8 @@ DELETE = (
     "DELETE FROM `FS_f`.maintable WHERE rowuuid = :rowuuid",
     {"rowuuid": "row-1"},
 )
-CLEAR = ("SET @odktools_update_reason = NULL", None)
+AUDIT = (SET_AUDIT, {"user": "ana", "reason": "Registered twice"})
+CLEAR = (CLEAR_AUDIT, None)
 
 
 def test_a_submission_that_is_not_there_is_said_so_and_nothing_is_written(
@@ -259,15 +267,14 @@ def test_a_reason_that_cannot_be_cleared_is_logged_and_the_deletion_stands(
         row=types.SimpleNamespace(surveyid="sub-1"), refusals={CLEAR[0]: lost}
     )
     assert delete(session) == (True, "")
-    # Deleted and committed with who and why; then the reason cleared, which
-    # failed; then FormShare's record of the submission deleted.
+    # Deleted with who and why, both cleared, which failed, then committed;
+    # then FormShare's record of the submission deleted.
     assert session.statements == [
         SELECT,
-        ("SET @odktools_current_user = :user", {"user": "ana"}),
-        ("SET @odktools_update_reason = :reason", {"reason": "Registered twice"}),
+        AUDIT,
         DELETE,
-        ("COMMIT", None),
         CLEAR,
+        ("COMMIT", None),
         ("DELETE submission", None),
         ("COMMIT", None),
     ]
@@ -276,11 +283,26 @@ def test_a_reason_that_cannot_be_cleared_is_logged_and_the_deletion_stands(
     assert [
         an_error
         for an_error in deletion["errors"]
-        if an_error.startswith("Could not clear the reason")
-    ] == ["Could not clear the reason after deleting submission row-1: {}".format(lost)]
+        if an_error.startswith("Could not clear")
+    ] == [
+        "Could not clear the audit's user and reason after deleting submission "
+        "row-1: {}".format(lost)
+    ]
 
 
-def test_a_reason_is_cleared_after_a_refused_deletion_too(deletion):
+def test_who_and_why_are_cleared_before_a_deletion_is_committed(deletion):
+    session = RecordingSession(row=types.SimpleNamespace(surveyid="sub-1"))
+    assert delete(session) == (True, "")
+    # After the commit the session may run its next statement on another
+    # connection of the pool: cleared then, they stayed on this one, and the
+    # next change made on it was recorded with them (test_32)
+    assert session.statements[:5] == [SELECT, AUDIT, DELETE, CLEAR, ("COMMIT", None)]
+    assert not any(
+        an_error.startswith("Could not clear") for an_error in deletion["errors"]
+    )
+
+
+def test_who_and_why_are_cleared_before_a_refused_deletion_is_rolled_back(deletion):
     refused = IntegrityError(DELETE[0], {}, Exception("1451 a follow-up refers to it"))
     session = RecordingSession(
         row=types.SimpleNamespace(surveyid="sub-1"), refusals={DELETE[0]: refused}
@@ -288,10 +310,10 @@ def test_a_reason_is_cleared_after_a_refused_deletion_too(deletion):
     allowed, message = delete(session)
     assert not allowed
     assert message.startswith("Cannot delete submission row-1.")
-    # A rollback leaves a connection's variables as they are, and the
-    # connection goes back to the pool: without the last statement, the next
-    # change made on it would be recorded with this reason.
-    assert session.statements[-3:] == [DELETE, ("ROLLBACK", None), CLEAR]
+    # A rollback hands the connection back to the pool with its variables as
+    # they are: without the clearing before it, the next change made on it
+    # would be recorded with this reason.
+    assert session.statements[-3:] == [DELETE, CLEAR, ("ROLLBACK", None)]
     assert deletion["errors"] == ["Cannot delete submission row-1"]
 
 

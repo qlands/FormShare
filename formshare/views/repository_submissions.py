@@ -544,7 +544,7 @@ class DeleteAllSubmissions(PrivateView):
                         user_id,
                         project_id,
                         form_id,
-                        self.userID,
+                        self.user.login,
                     )
                     if deleted:
                         # Deleted, with the search index still listing them

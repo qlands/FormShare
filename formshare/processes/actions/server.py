@@ -32,6 +32,7 @@ import uuid
 from sqlalchemy import text
 
 from formshare.models import ActionRun, DictField, DictTable, Odkform, map_from_schema
+from formshare.processes.audit_triggers import audited_as
 from formshare.processes.db.encryption import is_encrypted_refusal
 from formshare.processes.actions.compiler import explain_failure
 from formshare.processes.actions.host import (
@@ -1054,29 +1055,32 @@ def _exact_olds(request, schema, plan):
 
 
 def _apply(request, schema, plan, user):
-    """The writes, in one transaction, audited as the assistant. A write to a
-    column that holds envelopes fails with its name (field encryption): an
-    action can copy an envelope there, but cannot seal an answer yet."""
-    request.dbsession.execute(text("SET @odktools_current_user = :u"), {"u": user})
-    for entry in plan:
-        try:
-            request.dbsession.execute(
-                text(
-                    "UPDATE {}.{} SET {} = :v WHERE rowuuid = :r".format(
-                        _q(schema), _q(entry["table"]), _q(entry["column"])
-                    )
-                ),
-                {"v": entry["value"], "r": entry["rowuuid"]},
-            )
-        except Exception as e:
-            if is_encrypted_refusal(e):
-                raise ModuleError(
-                    "{}.{} is encrypted: an action can only copy an envelope "
-                    "into it, not write an answer in clear".format(
-                        entry["table"], entry["column"]
-                    )
+    """The writes, in one transaction, audited as the assistant, with no
+    reason: set as such, so that one a deletion left on the connection is
+    not recorded with them, and cleared before the commit (audited_as). A
+    write to a column that holds envelopes fails with its name (field
+    encryption): an action can copy an envelope there, but cannot seal an
+    answer yet."""
+    with audited_as(request.dbsession, user, None, "the writes of an action"):
+        for entry in plan:
+            try:
+                request.dbsession.execute(
+                    text(
+                        "UPDATE {}.{} SET {} = :v WHERE rowuuid = :r".format(
+                            _q(schema), _q(entry["table"]), _q(entry["column"])
+                        )
+                    ),
+                    {"v": entry["value"], "r": entry["rowuuid"]},
                 )
-            raise
+            except Exception as e:
+                if is_encrypted_refusal(e):
+                    raise ModuleError(
+                        "{}.{} is encrypted: an action can only copy an envelope "
+                        "into it, not write an answer in clear".format(
+                            entry["table"], entry["column"]
+                        )
+                    )
+                raise
     request.dbsession.commit()
 
 
@@ -1409,8 +1413,8 @@ def take_back_runs(request, project_id, main_rowuuid=None, schema=None):
     form had.
 
     Runs in the caller's transaction and commits nothing, so that a delete
-    the database refuses takes its take-back with it. The caller has set
-    @odktools_current_user, which the audit records. Returns how many values
+    the database refuses takes its take-back with it. The caller calls it
+    inside audited_as, whose user the audit records. Returns how many values
     were put back.
     """
     query = (

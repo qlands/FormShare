@@ -37,12 +37,18 @@ repository, but a merge writes again only the triggers of the tables it
 changes, and a trigger from before records no reason, without an error. So
 reason_kept asks a table's own trigger, and regenerate_table_audit, told to
 (``reasons``), refuses a tool that would write triggers without it.
+
+Both variables belong to the connection, and a request's connection goes
+back to the pool: audited_as sets them for a block of writes and clears them
+before the transaction ends (2026-12-04).
 """
 
+import logging
 import os
 import re
 import shutil
 import tempfile
+from contextlib import contextmanager
 from subprocess import PIPE, Popen
 
 from sqlalchemy import text
@@ -56,7 +62,50 @@ __all__ = [
     "reason_kept",
     "without_definer",
     "regenerate_table_audit",
+    "audited_as",
 ]
+
+log = logging.getLogger("formshare")
+
+SET_AUDIT = "SET @odktools_current_user = :user, @odktools_update_reason = :reason"
+CLEAR_AUDIT = "SET @odktools_current_user = NULL, @odktools_update_reason = NULL"
+
+
+@contextmanager
+def audited_as(session, user, reason=None, doing="a change"):
+    """The writes made in the block are audited as user, with reason (None
+    for none): the audit triggers read who made a change, and why, from
+    @odktools_current_user and @odktools_update_reason, two variables of the
+    connection.
+
+    Commit or roll back after the block, never inside it.
+    - A request's session runs on a connection of the pool, and a variable
+      left on it is recorded with the next change made there, by whichever
+      request takes the connection next. The block's last statement clears
+      both.
+    - Once a transaction ends, the session hands its connection back to the
+      pool, and its next statement may run on another one (measured on
+      MySQL, 2026-12-04). A clearing after the commit leaves the variables
+      where they were: delete_submission, "Delete all submissions" and the
+      actions' writes left them so until then.
+    - Both are set together, so that a reason another statement left is
+      never recorded with this change.
+
+    A clearing that fails is logged, with what was being done (doing), and
+    the block's work stands, as does an error raised in the block."""
+    session.execute(text(SET_AUDIT), {"user": user, "reason": reason})
+    try:
+        yield
+    finally:
+        try:
+            session.execute(text(CLEAR_AUDIT))
+        except Exception as e:
+            log.error(
+                "Could not clear the audit's user and reason after {}: {}".format(
+                    doing, str(e)
+                )
+            )
+
 
 _PATTERNS = ("audit\\_%", "TLU\\_%")
 LOCK_WAIT = 60

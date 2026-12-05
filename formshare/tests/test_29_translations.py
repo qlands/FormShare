@@ -1,13 +1,12 @@
-"""Messages added since the catalogs were last exported from POEditor stay
-translated (2026-11-23).
+"""Messages translated by hand on 2026-11-23 keep their translations.
 
-The catalogs under formshare/locale are exported from POEditor. The project
-logo's label, help and refusals (2026-10-14) were never in them, so every
-language showed them in English. The names of FormShare Collect changed on
-2026-11-21; the list deletion's dialog, the refusals of a property or an
-action in use, and the labels of a case's parent came on 2026-11-23. Each
-one must keep a translation in every language: an export from POEditor that
-lacks them fails here, which is the reminder to add them there.
+The catalogs under formshare/locale were exported from POEditor until
+2026-11-24, and the project logo's label, help and refusals (2026-10-14)
+were never in them. These, the names of FormShare Collect (2026-11-21), the
+list deletion's dialog, the refusals of a property or an action in use, and
+the labels of a case's parent (2026-11-23) were translated here by hand.
+tools/translations.py keeps the catalogs since: a run that lost them would
+fail here.
 """
 
 import os

@@ -8,6 +8,8 @@ JINJA_EXTENSIONS = ",".join(
         "formshare.config.jinja_extensions:JSResourceExtension",
         "formshare.config.jinja_extensions:CSSResourceExtension",
         "formshare.config.jinja_extensions:ExtendThis",
+        "formshare.config.jinja_extensions:PartialStartExtension",
+        "formshare.config.jinja_extensions:PartialEndExtension",
     ]
 )
 
@@ -22,9 +24,12 @@ def extract_formshare(fileobj, *args, **kwargs):
     """
     options = kwargs.setdefault("options", {})
 
-    # Use explicit defaults only if the caller didn't provide them.
-    options.setdefault("trimmed", True)
-    options.setdefault("silent", False)
+    # Use explicit defaults only if the caller didn't provide them. Jinja
+    # reads every option as a string ("true", "false"): a bool here stopped
+    # the extraction (2026-11-24), and so did a template with the htmx
+    # partial tags while their extensions were not listed above.
+    options.setdefault("trimmed", "true")
+    options.setdefault("silent", "false")
     options.setdefault("extensions", JINJA_EXTENSIONS)
 
     return babel_extract(fileobj, *args, **kwargs)

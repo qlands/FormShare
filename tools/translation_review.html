@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spanish review</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --text: #1d2330;
+    --muted: #5d6676;
+    --line: #dde1e8;
+    --accent: #1f6feb;
+    --accent-text: #ffffff;
+    --mark: #fff1b8;
+    --mark-text: #3d2f00;
+    --value: #e8eefc;
+    --value-text: #23407a;
+    --warn: #b42318;
+    --warn-bg: #fdecea;
+    --ok: #1a7f37;
+    --code-bg: #f3f4f7;
+    --hit: #fff6d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b;
+      --surface: #1b2029;
+      --text: #e6e9ef;
+      --muted: #9aa3b2;
+      --line: #2c3340;
+      --accent: #4c8dff;
+      --accent-text: #0b1020;
+      --mark: #5a4a12;
+      --mark-text: #ffeaa0;
+      --value: #22314f;
+      --value-text: #b9cdfa;
+      --warn: #ff8a80;
+      --warn-bg: #3a1f1f;
+      --ok: #56d364;
+      --code-bg: #151a22;
+      --hit: #3a3317;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 10px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .file { color: var(--muted); font-weight: 400; }
+  #progress { color: var(--muted); flex: 1; min-width: 160px; }
+  .actions { display: flex; gap: 8px; }
+  button {
+    font: inherit;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 14px;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.link { border: 0; padding: 0; color: var(--accent); background: none; text-decoration: underline; }
+  button:focus-visible, textarea:focus-visible, li.jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #save.unsaved::after { content: " •"; color: var(--warn); }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
+  .label .where { text-transform: none; letter-spacing: 0; margin-left: 8px; }
+  .badge { text-transform: none; letter-spacing: 0; margin-left: 8px; color: var(--ok); font-weight: 600; }
+  .english { font-size: 19px; margin: 0 0 14px; white-space: pre-wrap; }
+  .ph { background: var(--value); color: var(--value-text); border-radius: 4px; padding: 0 3px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; }
+  textarea {
+    width: 100%;
+    min-height: 64px;
+    resize: vertical;
+    font: 19px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .hint { color: var(--muted); margin-top: 6px; }
+  .hint q { color: var(--text); }
+  .warning { color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 6px 10px; margin-top: 8px; }
+  .sentence + .sentence { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; }
+  .caption { font-size: 12px; color: var(--muted); margin-bottom: 4px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .reading { margin: 4px 0; }
+  .reading .lang { display: inline-block; width: 26px; font-size: 11px; font-weight: 700; color: var(--muted); }
+  .reading .msg.current { background: var(--mark); color: var(--mark-text); border-radius: 3px; padding: 0 2px; }
+  .reading .missing, #nearby .missing { color: var(--muted); font-style: italic; }
+  .value { background: var(--value); color: var(--value-text); border-radius: 4px; padding: 0 4px; font-size: 0.9em; }
+  #nearby { list-style: none; margin: 0; padding: 0; }
+  #nearby li { display: grid; grid-template-columns: 44px 1fr 1fr; gap: 10px; padding: 6px 4px; border-top: 1px solid var(--line); }
+  #nearby li:first-child { border-top: 0; }
+  #nearby li.current { background: var(--mark); color: var(--mark-text); border-radius: 6px; }
+  #nearby li.jump { cursor: pointer; }
+  #nearby li.jump:hover { background: var(--code-bg); }
+  #nearby .num { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; padding-top: 2px; }
+  details summary { cursor: pointer; }
+  pre.code { background: var(--code-bg); border-radius: 8px; padding: 8px 0; margin: 4px 0 12px; overflow-x: auto; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  pre.code .row { display: flex; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre.code .row.hit { background: var(--hit); }
+  pre.code .ln { width: 44px; flex: none; color: var(--muted); text-align: right; padding-right: 12px; user-select: none; }
+  #start { text-align: center; padding-top: 60px; }
+  #start p { color: var(--muted); max-width: 560px; margin: 10px auto; }
+  #start .buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 18px 0; }
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 40px 16px; max-width: 640px; margin: 0 auto; }
+  #drop.over { border-color: var(--accent); }
+  #toast {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--text);
+    color: var(--surface);
+    padding: 8px 14px;
+    border-radius: 8px;
+    max-width: calc(100% - 32px);
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+  #toast.bad { background: var(--warn); color: #fff; }
+  footer { max-width: 1000px; margin: 0 auto; padding: 0 16px 24px; color: var(--muted); font-size: 13px; }
+  kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--surface); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Spanish review <span class="file" id="file"></span></h1>
+  <div id="progress"></div>
+  <div class="actions">
+    <button id="back" type="button" title="Ctrl+Shift+Enter" disabled>Back</button>
+    <button id="forward" type="button" class="primary" title="Ctrl+Enter" disabled>Forward</button>
+    <button id="save" type="button" title="Ctrl+S" disabled>Save</button>
+  </div>
+</header>
+
+<main id="start">
+  <div id="drop">
+    <h2>Open the review file</h2>
+    <p>It is <code>docs/translations/review-es.json</code> in the FormShare folder, made by <code>tools/translations.py review</code>. Save writes your Spanish back into it.</p>
+    <div class="buttons">
+      <button id="open" type="button" class="primary">Open the review file</button>
+      <button id="reopen" type="button" hidden></button>
+    </div>
+    <p>You can also drop the file here.</p>
+    <p id="nowrite" hidden>This browser cannot write to a file it opened: Save downloads a copy, which you then import. Chrome or Edge write to the file itself.</p>
+    <p class="warning" id="error" hidden></p>
+  </div>
+  <input id="picker" type="file" accept=".json,application/json" hidden>
+</main>
+
+<main id="review" hidden>
+  <section class="card">
+    <p class="label">English <span class="where" id="where"></span><span class="badge" id="state"></span></p>
+    <p class="english" id="english"></p>
+    <label class="label" for="spanish">Spanish</label>
+    <textarea id="spanish" spellcheck="true" lang="es"></textarea>
+    <div id="warning" class="warning" hidden></div>
+    <div id="deepl" class="hint"></div>
+  </section>
+
+  <section class="card" id="sentence-card">
+    <p class="label">As the page reads it</p>
+    <div id="sentences"></div>
+  </section>
+
+  <section class="card" id="nearby-card">
+    <p class="label">Nearby messages in the same file</p>
+    <ol id="nearby"></ol>
+  </section>
+
+  <section class="card">
+    <details id="source-details" open>
+      <summary class="label">Source</summary>
+      <div id="source"></div>
+    </details>
+  </section>
+</main>
+
+<footer id="keys" hidden>
+  <kbd>Ctrl</kbd>+<kbd>Enter</kbd> Forward · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> Back · <kbd>Ctrl</kbd>+<kbd>S</kbd> Save.
+  Forward marks a message reviewed: only those go into the catalog when you import the file.
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let data = null;
+let entries = [];
+let byKey = new Map();
+let index = 0;
+let dirty = false;
+let handle = null;
+let fileName = "review-es.json";
+
+// ------------------------------------------------------------ small helpers
+
+function span(className, text) {
+  const node = document.createElement("span");
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function withPlaceholders(node, text) {
+  node.replaceChildren();
+  let last = 0;
+  for (const match of text.matchAll(/\{[^{}]*\}/g)) {
+    node.append(text.slice(last, match.index), span("ph", match[0]));
+    last = match.index + match[0].length;
+  }
+  node.append(text.slice(last));
+}
+
+let toastTimer = null;
+function toast(message, bad) {
+  const node = $("toast");
+  node.textContent = message;
+  node.className = "show" + (bad ? " bad" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { node.className = bad ? "bad" : ""; }, bad ? 6000 : 3000);
+}
+
+function showError(message) {
+  $("error").textContent = message;
+  $("error").hidden = false;
+}
+
+function clock() {
+  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// ------------------------------------------------------------ the file handle, remembered
+
+function store(mode, work) {
+  return new Promise((resolve, reject) => {
+    const opened = indexedDB.open("formshare-translation-review", 1);
+    opened.onupgradeneeded = () => opened.result.createObjectStore("handles");
+    opened.onerror = () => reject(opened.error);
+    opened.onsuccess = () => {
+      try {
+        const transaction = opened.result.transaction("handles", mode);
+        const request = work(transaction.objectStore("handles"));
+        transaction.oncomplete = () => resolve(request ? request.result : undefined);
+        transaction.onerror = () => reject(transaction.error);
+      } catch (error) {
+        // A handle the browser cannot keep: the file is opened again next time
+        reject(error);
+      }
+    };
+  });
+}
+
+async function remember(fileHandle) {
+  try { await store("readwrite", (s) => s.put(fileHandle, "review")); } catch (e) { /* not kept: open it again next time */ }
+}
+
+async function remembered() {
+  try { return await store("readonly", (s) => s.get("review")); } catch (e) { return null; }
+}
+
+// ------------------------------------------------------------ opening
+
+async function loadHandle(fileHandle) {
+  const file = await fileHandle.getFile();
+  handle = fileHandle;
+  fileName = file.name;
+  load(await file.text());
+  remember(fileHandle);
+}
+
+async function openFile() {
+  if (window.showOpenFilePicker) {
+    try {
+      const [picked] = await window.showOpenFilePicker({
+        types: [{ description: "Review file", accept: { "application/json": [".json"] } }],
+      });
+      await loadHandle(picked);
+    } catch (error) {
+      if (error.name !== "AbortError") showError("The file could not be opened: " + error.message);
+    }
+  } else {
+    $("picker").click();
+  }
+}
+
+function load(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    showError("This is not a review file: " + error.message);
+    return;
+  }
+  if (!parsed || !Array.isArray(parsed.entries) || !parsed.entries.length) {
+    showError("This is not a review file: it has no messages.");
+    return;
+  }
+  data = parsed;
+  data.known = data.known || {};
+  entries = data.entries;
+  byKey = new Map(entries.map((entry) => [entry.key, entry]));
+  const firstOpen = entries.findIndex((entry) => !entry.reviewed);
+  index = firstOpen >= 0 ? firstOpen : 0;
+  dirty = false;
+  $("start").hidden = true;
+  $("review").hidden = false;
+  $("keys").hidden = false;
+  render();
+  $("spanish").focus();
+}
+
+// ------------------------------------------------------------ placeholders
+
+function shape(text) {
+  let auto = 0;
+  let automatic = false;
+  let numbered = false;
+  const found = [];
+  for (const placeholder of text.match(/\{[^{}]*\}/g) || []) {
+    const inner = placeholder.slice(1, -1).match(/^([^:!]*)(.*)$/);
+    let name = inner[1];
+    if (name === "") {
+      automatic = true;
+      name = "#" + auto++;
+    } else if (/^\d+$/.test(name)) {
+      numbered = true;
+      name = "#" + name;
+    }
+    found.push(name + inner[2]);
+  }
+  return { list: found.sort().join("\u0000"), mixed: automatic && numbered };
+}
+
+function problemOf(entry) {
+  if (!entry.spanish.trim()) return "The Spanish is empty.";
+  const english = shape(entry.english);
+  const spanish = shape(entry.spanish);
+  if (spanish.mixed) return "Number all the {} placeholders, or none: {} and {0} cannot be mixed.";
+  if (english.list !== spanish.list) {
+    const needed = entry.english.match(/\{[^{}]*\}/g) || [];
+    return needed.length
+      ? "Keep the placeholders of the English, " + needed.join(" ") + ": you may move them, never translate them."
+      : "The English has no words in braces: the Spanish should have none either.";
+  }
+  return "";
+}
+
+// ------------------------------------------------------------ drawing
+
+function spanishOf(key) {
+  const entry = byKey.get(key);
+  if (entry) return entry.spanish;
+  return data.known[key] || "";
+}
+
+function renderWarning(entry) {
+  const problem = problemOf(entry);
+  $("warning").textContent = problem;
+  $("warning").hidden = !problem;
+}
+
+function renderDeepl(entry) {
+  const box = $("deepl");
+  box.replaceChildren();
+  if (entry.spanish === entry.deepl) return;
+  const quote = document.createElement("q");
+  quote.textContent = entry.deepl;
+  const use = document.createElement("button");
+  use.type = "button";
+  use.className = "link";
+  use.textContent = "Use it";
+  use.addEventListener("click", () => {
+    entry.spanish = entry.deepl;
+    markDirty();
+    render();
+  });
+  box.append("DeepL suggested ", quote, " ", use);
+}
+
+function readingLine(language, parts, entry) {
+  const line = document.createElement("p");
+  line.className = "reading";
+  line.append(span("lang", language === "en" ? "EN" : "ES"));
+  for (const part of parts) {
+    if (part.br) {
+      line.append(document.createElement("br"), span("lang", ""));
+    } else if (part.t !== undefined) {
+      line.append(part.t);
+    } else if (part.v !== undefined) {
+      line.append(span("value", "⟨" + part.v + "⟩"));
+    } else if (part.m) {
+      let text = part.en;
+      let className = "msg";
+      if (language === "es") {
+        const spanish = spanishOf(part.m);
+        if (spanish) text = spanish; else className += " missing";
+      }
+      if (part.m === entry.key) className += " current";
+      line.append(span(className, text));
+    }
+  }
+  return line;
+}
+
+function renderSentences(entry) {
+  const box = $("sentences");
+  box.replaceChildren();
+  const shown = (entry.context || []).filter((place) => place.reading && place.reading.some((part) => part.m));
+  $("sentence-card").hidden = shown.length === 0;
+  for (const place of shown) {
+    const block = document.createElement("div");
+    block.className = "sentence";
+    const caption = document.createElement("div");
+    caption.className = "caption";
+    caption.textContent = place.file + ":" + place.line;
+    block.append(caption, readingLine("en", place.reading, entry), readingLine("es", place.reading, entry));
+    box.append(block);
+  }
+}
+
+function renderNearby(entry) {
+  const list = $("nearby");
+  list.replaceChildren();
+  const around = entry.nearby || [];
+  $("nearby-card").hidden = around.length < 2;
+  for (const item of around) {
+    const row = document.createElement("li");
+    const spanish = spanishOf(item.m);
+    row.append(
+      span("num", item.line ? String(item.line) : ""),
+      span("en", item.en),
+      span(spanish ? "es" : "es missing", spanish || "not translated yet")
+    );
+    if (item.m === entry.key) {
+      row.classList.add("current");
+    } else {
+      const target = entries.findIndex((other) => other.key === item.m);
+      if (target >= 0) {
+        row.classList.add("jump");
+        row.tabIndex = 0;
+        row.title = "Go to this message";
+        row.addEventListener("click", () => go(target));
+        row.addEventListener("keydown", (event) => { if (event.key === "Enter") go(target); });
+      }
+    }
+    list.append(row);
+  }
+}
+
+function renderSource(entry) {
+  const box = $("source");
+  box.replaceChildren();
+  for (const place of entry.context || []) {
+    const caption = document.createElement("div");
+    caption.className = "caption";
+    caption.textContent = place.file + ":" + place.line;
+    const code = document.createElement("pre");
+    code.className = "code";
+    for (const [number, text] of place.code) {
+      const row = document.createElement("div");
+      row.className = number === place.line ? "row hit" : "row";
+      row.append(span("ln", String(number)), span("tx", text));
+      code.append(row);
+    }
+    box.append(caption, code);
+  }
+  if (!box.childNodes.length) box.append(span("hint", "No source lines for this message."));
+}
+
+function updateHeader() {
+  const reviewed = entries.reduce((count, entry) => count + (entry.reviewed ? 1 : 0), 0);
+  $("progress").textContent = "Message " + (index + 1) + " of " + entries.length + " · " + reviewed + " reviewed";
+  $("save").classList.toggle("unsaved", dirty);
+  $("save").disabled = false;
+  $("back").disabled = index === 0;
+  $("forward").disabled = false;
+}
+
+function autosize() {
+  const area = $("spanish");
+  area.style.height = "auto";
+  area.style.height = Math.max(64, area.scrollHeight + 2) + "px";
+}
+
+function render() {
+  const entry = entries[index];
+  $("file").textContent = "· " + fileName;
+  const places = entry.where || [];
+  $("where").textContent = places.slice(0, 3).join(", ") + (places.length > 3 ? " and " + (places.length - 3) + " more" : "");
+  $("state").textContent = entry.reviewed ? "Reviewed" : "";
+  withPlaceholders($("english"), entry.english);
+  $("spanish").value = entry.spanish;
+  autosize();
+  renderWarning(entry);
+  renderDeepl(entry);
+  renderSentences(entry);
+  renderNearby(entry);
+  renderSource(entry);
+  updateHeader();
+}
+
+// ------------------------------------------------------------ moving and saving
+
+function markDirty() {
+  dirty = true;
+  updateHeader();
+}
+
+function commit() {
+  const entry = entries[index];
+  const value = $("spanish").value;
+  if (value !== entry.spanish) {
+    entry.spanish = value;
+    markDirty();
+  }
+}
+
+function go(target) {
+  commit();
+  index = Math.max(0, Math.min(entries.length - 1, target));
+  render();
+  $("spanish").focus();
+}
+
+function back() {
+  if (data && index > 0) go(index - 1);
+}
+
+function forward() {
+  if (!data) return;
+  commit();
+  const entry = entries[index];
+  const problem = problemOf(entry);
+  if (problem) {
+    if (entry.reviewed) { entry.reviewed = false; markDirty(); }
+    toast("Not marked reviewed: " + problem, true);
+  } else if (!entry.reviewed) {
+    entry.reviewed = true;
+    markDirty();
+  }
+  if (index < entries.length - 1) {
+    go(index + 1);
+  } else {
+    render();
+    toast("That was the last message. Save to keep your review.");
+  }
+}
+
+function download(text) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+}
+
+async function save() {
+  if (!data) return;
+  commit();
+  data.saved = new Date().toISOString();
+  const text = JSON.stringify(data, null, 1) + "\n";
+  try {
+    if (handle && handle.createWritable) {
+      let permission = await handle.queryPermission({ mode: "readwrite" });
+      if (permission !== "granted") permission = await handle.requestPermission({ mode: "readwrite" });
+      if (permission !== "granted") throw new Error("the browser was not allowed to write " + fileName);
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      dirty = false;
+      updateHeader();
+      toast("Saved to " + fileName + " at " + clock());
+    } else {
+      download(text);
+      dirty = false;
+      updateHeader();
+      toast("This browser cannot write to the file: a copy, " + fileName + ", went to your downloads.");
+    }
+  } catch (error) {
+    toast("Not saved: " + error.message, true);
+  }
+}
+
+// ------------------------------------------------------------ wiring
+
+$("open").addEventListener("click", openFile);
+$("back").addEventListener("click", back);
+$("forward").addEventListener("click", forward);
+$("save").addEventListener("click", save);
+
+$("picker").addEventListener("change", async () => {
+  const file = $("picker").files[0];
+  if (!file) return;
+  handle = null;
+  fileName = file.name;
+  load(await file.text());
+});
+
+$("spanish").addEventListener("input", () => {
+  const entry = entries[index];
+  entry.spanish = $("spanish").value;
+  markDirty();
+  autosize();
+  renderWarning(entry);
+  renderDeepl(entry);
+  renderSentences(entry);
+  renderNearby(entry);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!data) return;
+  const control = event.ctrlKey || event.metaKey;
+  if (control && (event.key === "s" || event.key === "S")) {
+    event.preventDefault();
+    save();
+  } else if (control && event.key === "Enter") {
+    event.preventDefault();
+    if (event.shiftKey) back(); else forward();
+  }
+});
+
+const drop = $("drop");
+document.addEventListener("dragover", (event) => { event.preventDefault(); drop.classList.add("over"); });
+document.addEventListener("dragleave", () => drop.classList.remove("over"));
+document.addEventListener("drop", async (event) => {
+  event.preventDefault();
+  drop.classList.remove("over");
+  if (data) return;
+  const item = event.dataTransfer.items && event.dataTransfer.items[0];
+  if (item && item.getAsFileSystemHandle) {
+    const dropped = await item.getAsFileSystemHandle();
+    if (dropped && dropped.kind === "file") {
+      await loadHandle(dropped);
+      return;
+    }
+  }
+  const file = event.dataTransfer.files[0];
+  if (file) {
+    handle = null;
+    fileName = file.name;
+    load(await file.text());
+  }
+});
+
+window.addEventListener("beforeunload", (event) => {
+  if (dirty) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
+try {
+  const details = $("source-details");
+  if (localStorage.getItem("formshare-review-source") === "closed") details.open = false;
+  details.addEventListener("toggle", () => {
+    try { localStorage.setItem("formshare-review-source", details.open ? "open" : "closed"); } catch (e) { /* a convenience only */ }
+  });
+} catch (e) { /* storage unavailable: the source stays open */ }
+
+(async function start() {
+  if (!window.showOpenFilePicker) $("nowrite").hidden = false;
+  const last = await remembered();
+  if (last && last.requestPermission) {
+    const again = $("reopen");
+    again.textContent = "Reopen " + last.name;
+    again.hidden = false;
+    again.addEventListener("click", async () => {
+      try {
+        const permission = await last.requestPermission({ mode: "readwrite" });
+        if (permission !== "granted") {
+          showError("The browser was not allowed to open " + last.name + ": open it again.");
+          return;
+        }
+        await loadHandle(last);
+      } catch (error) {
+        showError(last.name + " could not be opened again (" + error.message + "): open it.");
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>

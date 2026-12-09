@@ -476,6 +476,15 @@ class Odkform(Base):
     form_target = Column(INTEGER)
     form_schema = Column(Unicode(64))
     form_accsub = Column(INTEGER)
+    # How the phones treat the form (owner, 2026-12-08), changed on its Edit
+    # page without a new version: the apps read both at each form-list fetch.
+    # form_lock = 1: FormShare Collect asks for the phone's own unlock each
+    # time the form opens (<fs:lock>device</fs:lock>). form_requireslogin =
+    # 1: in a crowdsourcing project, only the form's assistants send it, as
+    # in a project without crowdsourcing (<fs:requires_login>); kept, and
+    # meaning nothing, in any other project.
+    form_lock = Column(INTEGER, server_default=text("'0'"))
+    form_requireslogin = Column(INTEGER, server_default=text("'0'"))
     form_blocked = Column(INTEGER, server_default=text("'0'"))
     # A form being deleted (2026-10-28): 1 from the request to the end of the
     # Celery task that deletes it (processes/db/form_deletion.py), with who

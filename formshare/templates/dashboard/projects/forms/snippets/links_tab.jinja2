@@ -56,7 +56,15 @@
                 <input type="text" readonly value="{{ request.route_url('project_details', userid=projectDetails.owner, projcode=projectDetails.project_code) }}" class="form-control"> <span class="input-group-append"> <a class="btn btn-white btn-bitbucket clipboard" data-clipboard-text="{{ request.route_url('project_details', userid=projectDetails.owner, projcode=projectDetails.project_code) }}" title="{{ _('Copy to clipboard') }}"><i class="far fa-copy"></i></a> </span>
             </div>
             {% if projectDetails.project_formlist_auth == 0 %}
-                <br/><span title="{{ _('Anyone can submit data to this form. This project uses crowdsourcing') }}" class="label label-danger">{{ _('Crowdsourcing') }}</span>
+                {% if formDetails.form_requireslogin == 1 %}
+                    <br/><span title="{{ _('This project uses crowdsourcing, but only the assistants who can submit to this form can send data to it') }}" class="label label-primary">{{ _('Requires login') }}</span>
+                {% else %}
+                    <br/><span title="{{ _('Anyone can submit data to this form. This project uses crowdsourcing') }}" class="label label-danger">{{ _('Crowdsourcing') }}</span>
+                {% endif %}
+            {% endif %}
+            {% if formDetails.form_lock == 1 %}
+                {% if projectDetails.project_formlist_auth == 1 %}<br/>{% endif %}
+                <span title="{{ _('FormShare Collect asks for the fingerprint, face or screen lock of the phone each time this form is opened') }}" class="label label-warning"><i class="fa fa-lock"></i> {{ _('Locked on the phones') }}</span>
             {% endif %}
         {% endblock links_qr_content %}
         {% block links_extra_content %}

@@ -59,6 +59,8 @@ __all__ = [
     "project_has_case_lookup_table",
     "invalid_aliases",
     "project_has_crowdsourcing",
+    "form_has_crowdsourcing",
+    "form_requires_login",
     "get_forms_number",
     "get_project_tenant",
     "get_project_query_users",
@@ -815,6 +817,43 @@ def project_has_crowdsourcing(request, project_id):
         else:
             return False
     return False
+
+
+def _crowdsourcing_and_login(request, project_id, form_id):
+    """(project uses crowdsourcing, form requires login), or None when the
+    project has no such form."""
+    res = (
+        request.dbsession.query(
+            Project.project_formlist_auth, Odkform.form_requireslogin
+        )
+        .filter(Project.project_id == project_id)
+        .filter(Odkform.project_id == Project.project_id)
+        .filter(Odkform.form_id == form_id)
+        .first()
+    )
+    if res is None:
+        return None
+    return res[0] == 0, res[1] == 1
+
+
+def form_requires_login(request, project_id, form_id):
+    """Whether a crowdsourcing project's form takes submissions only from its
+    assistants who can submit, signed in as in a project without
+    crowdsourcing (form_requireslogin, owner 2026-12-08). False in any other
+    project, where every form requires it anyway, and for a form the project
+    does not have."""
+    found = _crowdsourcing_and_login(request, project_id, form_id)
+    return found is not None and found[0] and found[1]
+
+
+def form_has_crowdsourcing(request, project_id, form_id):
+    """Whether anyone sends a form without signing in: its project uses
+    crowdsourcing and the form does not require a login. What decides a
+    submission's assistant, form by form, where project_has_crowdsourcing
+    decided it for the whole project: such a submission is "public"'s, with
+    no assistant recorded."""
+    found = _crowdsourcing_and_login(request, project_id, form_id)
+    return found is not None and found[0] and not found[1]
 
 
 def get_project_id_from_name(request, user, project_code, filter_archived=True):

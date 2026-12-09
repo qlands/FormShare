@@ -736,7 +736,7 @@
                         htmx.process(editForm);
                         $("#rolewho").text("{{ _('Changing the role of') }} " + assistant_name);
 
-                        {% if projectDetails.project_formlist_auth == 1 %}
+                        {% if (projectDetails.project_formlist_auth == 1 or formDetails.form_requireslogin == 1) %}
                             var assistant_can_submit = $( this ).attr('data-assistant-can-submit');
                             var role_submmit = $( "#role_submmit" );
                             role_submmit.prop( "checked", false );
@@ -845,7 +845,7 @@
                         htmx.process(editGroupForm);
                         $("#grprolewho").text("{{ _('Changing the role of') }} " + group_name);
 
-                        {% if projectDetails.project_formlist_auth == 1 %}
+                        {% if (projectDetails.project_formlist_auth == 1 or formDetails.form_requireslogin == 1) %}
                             var group_can_submit = $( this ).attr('data-group-can-submit');
                             var role_submmit = $( "#grp_role_submmit" );
                             role_submmit.prop( "checked", false );

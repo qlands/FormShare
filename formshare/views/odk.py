@@ -10,6 +10,7 @@ from formshare.processes.db import (
     get_assistant_password,
     assistant_has_form,
     project_has_crowdsourcing,
+    form_requires_login,
 )
 from formshare.processes.odk.api import (
     DEVICE_HEADER,
@@ -22,6 +23,7 @@ from formshare.processes.odk.api import (
     get_xml_form,
     store_submission,
     store_json_submission,
+    submitted_form_id,
 )
 from formshare.processes.db.assistant import get_odk_assistant_uuid
 from formshare.views.classes import ODKView
@@ -103,15 +105,45 @@ class ODKFormList(ODKView):
             return response
 
 
-class ODKPushData(ODKView):
+class ODKSubmissionView(ODKView):
+    """A view that takes submissions. Its assistant signs in, in a project
+    without crowdsourcing; in a crowdsourcing project anyone sends a form, as
+    "public", unless the form requires a login (form_requireslogin, owner
+    2026-12-08): then the form's assistants sign in and send it as in a
+    project without crowdsourcing."""
+
+    def signs_in(self, project_id, json_part=False):
+        """Whether the sender of this submission signs in: always in a
+        project without crowdsourcing; in a crowdsourcing project, when the
+        form it names requires a login, read before anything of it is
+        kept."""
+        if not project_has_crowdsourcing(self.request, project_id):
+            return True
+        return form_requires_login(
+            self.request, project_id, submitted_form_id(self.request, json_part)
+        )
+
+    def refuse_the_unsigned(self):
+        """The answer to a sender who has not signed in with Digest, None to
+        one who has. A device of a crowdsourcing project sends no credentials
+        until it is asked for them, and ODKView lets it through with no user:
+        a form that requires a login asks it for them, with the challenge a
+        project without crowdsourcing answers at once, before anything is
+        kept. An API token sends nothing (refuse_a_token)."""
+        if not self.user and not self.api:
+            return self.ask_for_credentials()
+        return self.refuse_a_token()
+
+
+class ODKPushData(ODKSubmissionView):
     def process_view(self):
         project_code = self.request.matchdict["projcode"]
         user_id = self.request.matchdict["userid"]
         project_id = get_project_id_from_name(self.request, user_id, project_code)
         if project_id is not None:
             if self.request.method == "POST":
-                if not project_has_crowdsourcing(self.request, project_id):
-                    refused = self.refuse_a_token()
+                if self.signs_in(project_id):
+                    refused = self.refuse_the_unsigned()
                     if refused is not None:
                         return refused
                     assistant_uuid = get_odk_assistant_uuid(
@@ -149,7 +181,7 @@ class ODKPushData(ODKView):
             return response
 
 
-class ODKPushJSONData(ODKView):
+class ODKPushJSONData(ODKSubmissionView):
     def process_view(self):
         try:
             return self._process_view_impl()
@@ -163,8 +195,8 @@ class ODKPushJSONData(ODKView):
         project_id = get_project_id_from_name(self.request, user_id, project_code)
         if project_id is not None:
             if self.request.method == "POST":
-                if not project_has_crowdsourcing(self.request, project_id):
-                    refused = self.refuse_a_token()
+                if self.signs_in(project_id, json_part=True):
+                    refused = self.refuse_the_unsigned()
                     if refused is not None:
                         return refused
                     assistant_uuid = get_odk_assistant_uuid(
@@ -202,7 +234,7 @@ class ODKPushJSONData(ODKView):
             return response
 
 
-class ODKSubmission(ODKView):
+class ODKSubmission(ODKSubmissionView):
     def process_view(self):
         project_code = self.request.matchdict["projcode"]
         user_id = self.request.matchdict["userid"]
@@ -244,8 +276,8 @@ class ODKSubmission(ODKView):
                     return response
             else:
                 if self.request.method == "POST":
-                    if not project_has_crowdsourcing(self.request, project_id):
-                        refused = self.refuse_a_token()
+                    if self.signs_in(project_id):
+                        refused = self.refuse_the_unsigned()
                         if refused is not None:
                             return refused
                         assistant_uuid = get_odk_assistant_uuid(

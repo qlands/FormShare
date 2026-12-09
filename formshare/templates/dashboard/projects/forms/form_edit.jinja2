@@ -51,8 +51,9 @@
     {% jsresource request,'formshare','colorpicker' %}
     <script>
         $(document).ready(function() {
-            var elem = document.querySelector('.js-switch');
-            var switchery = new Switchery(elem, { color: '#1AB394' });
+            document.querySelectorAll('.js-switch').forEach(function (elem) {
+                new Switchery(elem, { color: '#1AB394' });
+            });
         });
         $('#noIndColor').colorpicker({
 		    displayIndicator: false

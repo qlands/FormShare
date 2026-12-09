@@ -38,6 +38,7 @@ from .steps.error_pages import t_e_s_t_error_pages
 from .steps.external_select import t_e_s_t_external_select
 from .steps.five_collaborators import t_e_s_t_five_collaborators
 from .steps.form_access import t_e_s_t_form_access
+from .steps.form_lock import t_e_s_t_form_lock
 from .steps.form_merge import t_e_s_t_form_merge
 from .steps.form_merge_check_errors import t_e_s_t_form_merge_check_errors
 from .steps.form_merge_delete import t_e_s_t_form_merge_delete
@@ -397,6 +398,8 @@ class FunctionalTests(unittest.TestCase):
 
             print("Testing crowdsourcing")
             t_e_s_t_crowdsourcing(self.test_object)
+            print("Testing a form locked on the phones, and one that requires a login")
+            t_e_s_t_form_lock(self.test_object)
             print("Testing delete project with data")
             t_e_s_t_delete_projects(self.test_object)
 

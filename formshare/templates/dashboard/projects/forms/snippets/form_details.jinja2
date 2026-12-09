@@ -49,7 +49,7 @@
                 </div>
                 {% if formDetails.submissions > 0 %}
                     <div class="col-sm-8 text-sm-left">
-                        <dd class="mb-1">{{ request.h.readble_date_with_time(formDetails.last, request.locale_name, timezone) }} {% if projectDetails.project_formlist_auth == 1 %} {{ _('by') }} {{ formDetails.bydetails.coll_name }}{% endif %}</dd>
+                        <dd class="mb-1">{{ request.h.readble_date_with_time(formDetails.last, request.locale_name, timezone) }} {% if (projectDetails.project_formlist_auth == 1 or formDetails.form_requireslogin == 1) and formDetails.bydetails %} {{ _('by') }} {{ formDetails.bydetails.coll_name }}{% endif %}</dd>
                     </div>
                 {% else %}
                     <div class="col-sm-8 text-sm-left">

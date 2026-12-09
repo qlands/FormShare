@@ -6,6 +6,7 @@ import uuid
 
 import paginate
 from formshare.processes.db import (
+    form_has_crowdsourcing,
     get_form_data,
     is_form_blocked,
 )
@@ -155,7 +156,12 @@ class JSONList(AssistantView):
                 "formData": form_data,
                 "allPages": all_pages,
                 "status": status,
-                "project_has_crowdsourcing": self.project_has_crowdsourcing,
+                # Senders are named unless anyone sends the form: a
+                # crowdsourcing project's form that requires a login names its
+                # assistants, as in a project without crowdsourcing
+                "project_has_crowdsourcing": form_has_crowdsourcing(
+                    self.request, self.projectID, form_id
+                ),
                 "show_my_errors": show_my_errors,
             }
         else:
@@ -233,7 +239,9 @@ class JSONCompare(AssistantView):
                         "compData": comp_data_b,
                         "diff": diff,
                         "formData": form_data,
-                        "project_has_crowdsourcing": self.project_has_crowdsourcing,
+                        "project_has_crowdsourcing": form_has_crowdsourcing(
+                            self.request, self.projectID, form_id
+                        ),
                     }
                 else:
                     raise HTTPNotFound()

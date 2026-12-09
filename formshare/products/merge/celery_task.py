@@ -526,12 +526,18 @@ def get_geopoint_variables(db_session, project, form):
 
 
 def get_one_assistant(db_session, project, form):
+    # "public" for a form anyone sends: its project uses crowdsourcing and
+    # the form does not require a login. One that requires it (owner,
+    # 2026-12-08) takes one of its assistants who can submit, as in a
+    # project without crowdsourcing
     res = (
-        db_session.query(Project.project_formlist_auth)
+        db_session.query(Project.project_formlist_auth, Odkform.form_requireslogin)
         .filter(Project.project_id == project)
+        .filter(Odkform.project_id == Project.project_id)
+        .filter(Odkform.form_id == form)
         .first()
     )
-    if res[0] == 0:
+    if res is not None and res[0] == 0 and res[1] != 1:
         return "public"
 
     res = (

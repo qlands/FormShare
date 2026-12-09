@@ -16,7 +16,6 @@ from formshare.models import (
     User,
 )
 from formshare.models import Odkform as Form
-from formshare.processes.db.project import project_has_crowdsourcing
 from lxml import etree
 from sqlalchemy.event import listen
 
@@ -189,161 +188,85 @@ def get_form_id_from_submission(request, user, project, submission_id):
         return None
 
 
+# Who sent a submission or an error is read row by row, never from the
+# project's crowdsourcing setting: a crowdsourcing project's form may require
+# a login (form_requireslogin, owner 2026-12-08), and one switched either way
+# holds rows of both kinds. A row with no assistant was sent by anyone, and
+# its pages name it "public"; an outer join keeps it.
+PUBLIC_SENDER = "public"
+
+
 def get_submission_details(request, project, form, submission):
-    if not project_has_crowdsourcing(request, project):
-        res = (
-            request.dbsession.query(Submission, Collaborator)
-            .filter(Submission.coll_uuid == Collaborator.coll_uuid)
-            .filter(Submission.project_id == project)
-            .filter(Submission.submission_id == submission)
-            .first()
-        )
-
-        if res is not None:
-            mapped_data = map_from_schema(res)
-            return {
-                "form_id": mapped_data["form_id"],
-                "submission_dtime": mapped_data["submission_dtime"],
-                "submission_id": mapped_data["submission_id"],
-                "enum_name": mapped_data["coll_name"],
-                "submission_status": mapped_data["submission_status"],
-            }
-        else:
-            return None
-    else:
-        res = (
-            request.dbsession.query(Submission)
-            .filter(Submission.project_id == project)
-            .filter(Submission.submission_id == submission)
-            .first()
-        )
-
-        if res is not None:
-            mapped_data = map_from_schema(res)
-            return {
-                "form_id": mapped_data["form_id"],
-                "submission_dtime": mapped_data["submission_dtime"],
-                "submission_id": mapped_data["submission_id"],
-                "enum_name": "public",
-                "submission_status": mapped_data["submission_status"],
-            }
-        else:
-            return None
+    res = (
+        request.dbsession.query(Submission, Collaborator)
+        .outerjoin(Collaborator, Submission.coll_uuid == Collaborator.coll_uuid)
+        .filter(Submission.project_id == project)
+        .filter(Submission.submission_id == submission)
+        .first()
+    )
+    if res is None:
+        return None
+    mapped_data = map_from_schema(res)
+    return {
+        "form_id": mapped_data["form_id"],
+        "submission_dtime": mapped_data["submission_dtime"],
+        "submission_id": mapped_data["submission_id"],
+        "enum_name": (
+            mapped_data["coll_name"]
+            if mapped_data.get("coll_uuid") is not None
+            else PUBLIC_SENDER
+        ),
+        "submission_status": mapped_data["submission_status"],
+    }
 
 
 def get_submission_error_details(request, project, form, submission):
-    if not project_has_crowdsourcing(request, project):
-        res = (
-            request.dbsession.query(Jsonlog, Collaborator)
-            .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-            .filter(Jsonlog.project_id == project)
-            .filter(Jsonlog.form_id == form)
-            .filter(Jsonlog.log_id == submission)
-            .first()
-        )
+    res = (
+        request.dbsession.query(Jsonlog, Collaborator)
+        .outerjoin(Collaborator, Jsonlog.coll_uuid == Collaborator.coll_uuid)
+        .filter(Jsonlog.project_id == project)
+        .filter(Jsonlog.form_id == form)
+        .filter(Jsonlog.log_id == submission)
+        .first()
+    )
+    if res is None:
+        return None
+    mapped_data = map_from_schema(res)
+    return {
+        "log_dtime": mapped_data["log_dtime"],
+        "json_file": mapped_data["json_file"],
+        "enum_name": (
+            mapped_data["coll_name"]
+            if mapped_data.get("coll_uuid") is not None
+            else PUBLIC_SENDER
+        ),
+        "status": mapped_data["status"],
+        "log_file": mapped_data["log_file"],
+    }
 
-        if res is not None:
-            mapped_data = map_from_schema(res)
-            return {
-                "log_dtime": mapped_data["log_dtime"],
-                "json_file": mapped_data["json_file"],
-                "enum_name": mapped_data["coll_name"],
-                "status": mapped_data["status"],
-                "log_file": mapped_data["log_file"],
-            }
-        else:
-            return None
-    else:
-        res = (
-            request.dbsession.query(Jsonlog)
-            .filter(Jsonlog.project_id == project)
-            .filter(Jsonlog.form_id == form)
-            .filter(Jsonlog.log_id == submission)
-            .first()
-        )
 
-        if res is not None:
-            mapped_data = map_from_schema(res)
-            return {
-                "log_dtime": mapped_data["log_dtime"],
-                "json_file": mapped_data["json_file"],
-                "enum_name": "public",
-                "status": mapped_data["status"],
-                "log_file": mapped_data["log_file"],
-            }
-        else:
-            return None
+def _errors_query(request, query, project, form, assistant_uuid, with_status):
+    """The form's errors, the assistant's when one is given, with the status
+    when one is given, newest first."""
+    query = query.filter(Jsonlog.project_id == project).filter(Jsonlog.form_id == form)
+    if assistant_uuid is not None:
+        query = query.filter(Jsonlog.coll_uuid == assistant_uuid)
+    if with_status is not None:
+        query = query.filter(Jsonlog.status == with_status)
+    return query.order_by(Jsonlog.log_dtime.desc())
 
 
 def get_number_of_errors_by_assistant(
     request, project, form, assistant_uuid, with_status
 ):
-    if project_has_crowdsourcing(request, project):
-        if with_status is None:
-            res = (
-                request.dbsession.query(Jsonlog)
-                .filter(Jsonlog.project_id == project)
-                .filter(Jsonlog.form_id == form)
-                .order_by(Jsonlog.log_dtime.desc())
-                .count()
-            )
-            return res
-        else:
-            res = (
-                request.dbsession.query(Jsonlog)
-                .filter(Jsonlog.project_id == project)
-                .filter(Jsonlog.form_id == form)
-                .filter(Jsonlog.status == with_status)
-                .order_by(Jsonlog.log_dtime.desc())
-                .count()
-            )
-            return res
-    if assistant_uuid is None:
-        if with_status is None:
-            res = (
-                request.dbsession.query(Jsonlog, Collaborator)
-                .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-                .filter(Jsonlog.project_id == project)
-                .filter(Jsonlog.form_id == form)
-                .order_by(Jsonlog.log_dtime.desc())
-                .count()
-            )
-            return res
-        else:
-            res = (
-                request.dbsession.query(Jsonlog, Collaborator)
-                .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-                .filter(Jsonlog.project_id == project)
-                .filter(Jsonlog.form_id == form)
-                .filter(Jsonlog.status == with_status)
-                .order_by(Jsonlog.log_dtime.desc())
-                .count()
-            )
-            return res
-    else:
-        if with_status is None:
-            res = (
-                request.dbsession.query(Jsonlog, Collaborator)
-                .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-                .filter(Jsonlog.project_id == project)
-                .filter(Jsonlog.coll_uuid == assistant_uuid)
-                .filter(Jsonlog.form_id == form)
-                .order_by(Jsonlog.log_dtime.desc())
-                .count()
-            )
-            return res
-        else:
-            res = (
-                request.dbsession.query(Jsonlog, Collaborator)
-                .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-                .filter(Jsonlog.project_id == project)
-                .filter(Jsonlog.coll_uuid == assistant_uuid)
-                .filter(Jsonlog.form_id == form)
-                .filter(Jsonlog.status == with_status)
-                .order_by(Jsonlog.log_dtime.desc())
-                .count()
-            )
-            return res
+    return _errors_query(
+        request,
+        request.dbsession.query(Jsonlog),
+        project,
+        form,
+        assistant_uuid,
+        with_status,
+    ).count()
 
 
 def apply_limit(start, page_size):
@@ -366,135 +289,47 @@ def get_collaborator_name(request, assistant_type, assistant_name, linked_user):
 def get_errors_by_assistant(
     request, user, project, form, assistant_uuid, start, page_size, with_status
 ):
-    if not project_has_crowdsourcing(request, project):
-        result = []
-        if assistant_uuid is None:
-            if with_status is None:
-                query = (
-                    request.dbsession.query(Jsonlog, Collaborator)
-                    .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-                    .filter(Jsonlog.project_id == project)
-                    .filter(Jsonlog.form_id == form)
-                    .order_by(Jsonlog.log_dtime.desc())
-                )
-            else:
-                query = (
-                    request.dbsession.query(Jsonlog, Collaborator)
-                    .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-                    .filter(Jsonlog.project_id == project)
-                    .filter(Jsonlog.form_id == form)
-                    .filter(Jsonlog.status == with_status)
-                    .order_by(Jsonlog.log_dtime.desc())
-                )
-            listen(query, "before_compile", apply_limit(start, page_size), retval=True)
-            res = query.all()
-        else:
-            if with_status is None:
-                query = (
-                    request.dbsession.query(Jsonlog, Collaborator)
-                    .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-                    .filter(Jsonlog.project_id == project)
-                    .filter(Jsonlog.coll_uuid == assistant_uuid)
-                    .filter(Jsonlog.form_id == form)
-                    .order_by(Jsonlog.log_dtime.desc())
-                )
-            else:
-                query = (
-                    request.dbsession.query(Jsonlog, Collaborator)
-                    .filter(Jsonlog.coll_uuid == Collaborator.coll_uuid)
-                    .filter(Jsonlog.project_id == project)
-                    .filter(Jsonlog.coll_uuid == assistant_uuid)
-                    .filter(Jsonlog.form_id == form)
-                    .filter(Jsonlog.status == with_status)
-                    .order_by(Jsonlog.log_dtime.desc())
-                )
-            listen(query, "before_compile", apply_limit(start, page_size), retval=True)
-            res = query.all()
+    query = _errors_query(
+        request,
+        request.dbsession.query(Jsonlog, Collaborator).outerjoin(
+            Collaborator, Jsonlog.coll_uuid == Collaborator.coll_uuid
+        ),
+        project,
+        form,
+        assistant_uuid,
+        with_status,
+    )
+    listen(query, "before_compile", apply_limit(start, page_size), retval=True)
+    res = query.all()
 
-        json_errors = map_from_schema(res)
-        for error in json_errors:
-            result.append(
-                {
-                    "log_id": error["log_id"],
-                    "log_dtime": error["log_dtime"],
-                    "json_file": error["json_file"],
-                    "error": get_error_description_from_file(
-                        request, project, form, error["log_file"]
-                    ),
-                    "status": error["status"],
-                    "lastentry": get_last_log_entry(
-                        request, user, project, form, error["log_id"]
-                    ),
-                    "enum_name": get_collaborator_name(
-                        request,
-                        error["coll_type"],
-                        error["coll_name"],
-                        error["linked_user"],
-                    ),
-                    "log_short": error["log_id"][-12:],
-                }
+    result = []
+    for error in map_from_schema(res):
+        if error.get("coll_uuid") is not None:
+            sender = get_collaborator_name(
+                request,
+                error["coll_type"],
+                error["coll_name"],
+                error["linked_user"],
             )
-        return result
-    else:
-        result = []
-        if assistant_uuid is None:
-            if with_status is None:
-                query = (
-                    request.dbsession.query(Jsonlog)
-                    .filter(Jsonlog.project_id == project)
-                    .filter(Jsonlog.form_id == form)
-                    .order_by(Jsonlog.log_dtime.desc())
-                )
-            else:
-                query = (
-                    request.dbsession.query(Jsonlog)
-                    .filter(Jsonlog.project_id == project)
-                    .filter(Jsonlog.form_id == form)
-                    .filter(Jsonlog.status == with_status)
-                    .order_by(Jsonlog.log_dtime.desc())
-                )
-            listen(query, "before_compile", apply_limit(start, page_size), retval=True)
-            res = query.all()
         else:
-            if with_status is None:
-                query = (
-                    request.dbsession.query(Jsonlog)
-                    .filter(Jsonlog.project_id == project)
-                    .filter(Jsonlog.coll_uuid == assistant_uuid)
-                    .filter(Jsonlog.form_id == form)
-                    .order_by(Jsonlog.log_dtime.desc())
-                )
-            else:
-                query = (
-                    request.dbsession.query(Jsonlog)
-                    .filter(Jsonlog.project_id == project)
-                    .filter(Jsonlog.coll_uuid == assistant_uuid)
-                    .filter(Jsonlog.form_id == form)
-                    .filter(Jsonlog.status == with_status)
-                    .order_by(Jsonlog.log_dtime.desc())
-                )
-            listen(query, "before_compile", apply_limit(start, page_size), retval=True)
-            res = query.all()
-
-        json_errors = map_from_schema(res)
-        for error in json_errors:
-            result.append(
-                {
-                    "log_id": error["log_id"],
-                    "log_dtime": error["log_dtime"],
-                    "json_file": error["json_file"],
-                    "error": get_error_description_from_file(
-                        request, project, form, error["log_file"]
-                    ),
-                    "status": error["status"],
-                    "lastentry": get_last_log_entry(
-                        request, user, project, form, error["log_id"]
-                    ),
-                    "enum_name": "public",
-                    "log_short": error["log_id"][-12:],
-                }
-            )
-        return result
+            sender = PUBLIC_SENDER
+        result.append(
+            {
+                "log_id": error["log_id"],
+                "log_dtime": error["log_dtime"],
+                "json_file": error["json_file"],
+                "error": get_error_description_from_file(
+                    request, project, form, error["log_file"]
+                ),
+                "status": error["status"],
+                "lastentry": get_last_log_entry(
+                    request, user, project, form, error["log_id"]
+                ),
+                "enum_name": sender,
+                "log_short": error["log_id"][-12:],
+            }
+        )
+    return result
 
 
 def get_assistant_permissions_on_a_form(

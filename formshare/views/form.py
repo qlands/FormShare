@@ -1373,6 +1373,15 @@ class AddNewForm(PrivateView):
             form_casedatetime = None
             if for_merging:
                 form_id = self.request.matchdict["formid"]
+                # The phones get the new version in place of this one, so it
+                # keeps what they do with it (owner, 2026-12-08): a locked
+                # form, or one that only its assistants send, would otherwise
+                # open to anyone in its new version. Its Edit page changes them
+                parent_data = get_form_data(self.request, project_id, form_id) or {}
+                form_data["form_lock"] = parent_data.get("form_lock") or 0
+                form_data["form_requireslogin"] = (
+                    parent_data.get("form_requireslogin") or 0
+                )
                 primary_key = get_form_primary_key(self.request, project_id, form_id)
                 if project_details["project_case"] == 1:
                     (
@@ -1971,6 +1980,19 @@ class EditForm(PrivateView):
 
             if form_data["form_target"] == "":
                 form_data["form_target"] = 0
+
+            # What the phones do with the form (owner, 2026-12-08), read at
+            # their next form-list fetch. A form requires a login only in a
+            # crowdsourcing project, the only one whose page offers it:
+            # elsewhere the stored choice is kept, for a project turned to
+            # crowdsourcing later
+            form_data["form_lock"] = 1 if "form_lock" in form_data.keys() else 0
+            if project_details["project_formlist_auth"] == 0:
+                form_data["form_requireslogin"] = (
+                    1 if "form_requireslogin" in form_data.keys() else 0
+                )
+            else:
+                form_data.pop("form_requireslogin", None)
 
             next_page = self.request.params.get("next") or self.request.route_url(
                 "form_details", userid=user_id, projcode=project_code, formid=form_id

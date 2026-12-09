@@ -128,6 +128,7 @@ from formshare.processes.db import (
     get_assistant_password,
     get_assistant_login,
     project_has_crowdsourcing,
+    form_has_crowdsourcing,
     get_all_project_forms,
     is_file_a_lookup,
     get_name_and_label_from_file,
@@ -3055,8 +3056,9 @@ def get_form_list(
         forms = get_all_project_forms(request, project_id, True)
     # A plugin may choose, of these, the forms for the device asking, and add
     # elements to their entries (IFormList): a journey offers each device the
-    # forms of its stage (docs/device-journeys.md)
-    entries = [(form, {}) for form in forms]
+    # forms of its stage (docs/device-journeys.md). Each entry starts with
+    # what the phones do with the form (phone_settings)
+    entries = [(form, phone_settings(form, crowdsourcing)) for form in forms]
     for a_plugin in plugins.PluginImplementations(plugins.IFormList):
         entries = a_plugin.filter_form_list(
             request,
@@ -3616,6 +3618,35 @@ def formlist_extension(form_data):
     if geopoints:
         extension["fs:geopoint"] = geopoints
     return extension
+
+
+# What the phones do with a form, in its formList entry
+# (docs/form_lock/formshare_collect.md). Each value names the kind, so that
+# another kind can come later: the apps read a value they do not know as
+# these.
+LOCK_DEVICE = "device"
+LOGIN_ASSISTANT = "assistant"
+
+
+def phone_settings(form_data, crowdsourcing):
+    """The fs: elements of a form's formList entry that say what the phones do
+    with it (pure), set on the form's Edit page and read at each form-list
+    fetch, so that neither needs a new version:
+
+    - fs:lock, "device", for a form locked on the phones (form_lock): the app
+      asks for the phone's own unlock each time the form opens;
+    - fs:requires_login, "assistant", for a crowdsourcing project's form that
+      only its assistants send (form_requireslogin): the app signs one in
+      before it sends. Never in another project, whose list is itself signed
+      in.
+
+    Nothing for any other form, so that its entry stays as it was."""
+    settings = {}
+    if form_data.get("form_lock") == 1:
+        settings["fs:lock"] = LOCK_DEVICE
+    if crowdsourcing and form_data.get("form_requireslogin") == 1:
+        settings["fs:requires_login"] = LOGIN_ASSISTANT
+    return settings
 
 
 def get_manifest(request, user, project, project_id, form, assistant_uuid=None):
@@ -5271,7 +5302,7 @@ def store_json_file(
                             bytes_used = bytes_used + file_stats.st_size
 
                         # print("Storing submission {}".format(submission_id))
-                        if project_has_crowdsourcing(request, project):
+                        if form_has_crowdsourcing(request, project, form):
                             assistant_uuid = None
                         added, message = add_submission(
                             request,
@@ -5482,7 +5513,7 @@ def store_json_file(
                     # that multiple posts are done by ODK Collect for the same
                     # submission
 
-                    if project_has_crowdsourcing(request, project):
+                    if form_has_crowdsourcing(request, project, form):
                         assistant_uuid = None
 
                     if (
@@ -6061,7 +6092,7 @@ def store_json_submission(request, user, project, assistant_uuid):
                     if form_data["form_blocked"] == 0:
                         if assistant_has_form(
                             request, user, project, xform_id, assistant_uuid
-                        ) or project_has_crowdsourcing(request, project):
+                        ) or form_has_crowdsourcing(request, project, xform_id):
 
                             continue_processing = True
                             for a_plugin in plugins.PluginImplementations(
@@ -6288,6 +6319,56 @@ def post_with_sealed_parts(post, sealed, left_out=()):
 TIDY_XML = ["tidy", "-xml", "-wrap", "0"]
 
 
+def submitted_form_id(request, json_part=False):
+    """The ODK form ID a submission names, read before anything of it is
+    kept: in a crowdsourcing project, a form that requires a login asks the
+    device to sign in before its submission is stored (ODKSubmissionView).
+
+    The part read is the one store_submission takes for the XML, the root's
+    id, or store_json_submission for the JSON (json_part), its
+    _xform_id_string: the last whose file name holds .xml (.json), or is
+    xml_submission_file. Each part is left at its start, for the store to
+    read. None when no part names a form that can be read; the store then
+    finds none either, or a form anyone sends."""
+    extension = ".JSON" if json_part else ".XML"
+    found = None
+    for key in request.POST.keys():
+        if key == "*isIncomplete*":
+            continue
+        filename = getattr(request.POST[key], "filename", None)
+        if not filename:
+            continue
+        if os.path.isabs(filename):
+            filename = os.path.basename(filename)
+        slash_index = filename.find("\\")
+        if slash_index >= 0:
+            filename = filename[slash_index + 1 :]
+        if filename.upper().find(extension) >= 0 or filename == "xml_submission_file":
+            found = key
+    if found is None:
+        return None
+    a_file = request.POST[found].file
+    try:
+        a_file.seek(0)
+        data = a_file.read()
+    finally:
+        a_file.seek(0)
+    try:
+        if json_part:
+            form_id = json.loads(data).get("_xform_id_string")
+        else:
+            # Before tidy, which store_submission runs first: what XML it
+            # repairs is read as far as it can be
+            root = etree.fromstring(
+                data,
+                etree.XMLParser(resolve_entities=False, no_network=True, recover=True),
+            )
+            form_id = root.get("id") if root is not None else None
+    except (ValueError, AttributeError, etree.XMLSyntaxError):
+        return None
+    return form_id if isinstance(form_id, str) and form_id else None
+
+
 def store_submission(request, user, project, assistant_uuid):
     _ = request.translate
     odk_dir = get_odk_path(request)
@@ -6475,7 +6556,7 @@ def store_submission(request, user, project, assistant_uuid):
                     if form_data["form_blocked"] == 0:
                         if assistant_has_form(
                             request, user, project, xform_id, assistant_uuid
-                        ) or project_has_crowdsourcing(request, project):
+                        ) or form_has_crowdsourcing(request, project, xform_id):
 
                             continue_processing = True
                             for a_plugin in plugins.PluginImplementations(

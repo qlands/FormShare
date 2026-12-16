@@ -11,6 +11,11 @@
   the Users page stored them as given, and decode_data's "" for those, and a
   missing secret, were a 500. Such a secret is read, and stored encrypted
   once it matches.
+- An email that no assistant of the project's tenant is linked to was a 500
+  on every ODK route (KeyError 'coll_uuid', formshare.app, 2026-12-15):
+  map_from_schema gives {} for no row, and the lookup checked for None after
+  it. Such a name is asked again, as an assistant ID nobody has is, and a
+  linked user's email still names their assistant.
 
 No database: the views run on stand-ins, with the functions they call
 replaced.
@@ -21,6 +26,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import formshare.models.schema as model_schema
 import formshare.views.classes as classes
 import formshare.views.odk as odk
 from formshare.config.encdecdata import (
@@ -30,6 +36,7 @@ from formshare.config.encdecdata import (
     stored_secret,
 )
 from formshare.models import Collaborator, User
+from formshare.processes.db.assistant import get_assistant_uuid_with_email
 from formshare.views.api.version_1.tokens import TokenView
 
 KEY = "0123456789abcdef0123456789abcdef"
@@ -127,6 +134,56 @@ def test_digest_still_signs_in_an_assistant(odk_view):
     assert view.api is False
     assert view.user == "ana"
     assert view.authHeader["qop"] == "auth"
+
+
+class _NothingFound:
+    """A session in which every query finds no row."""
+
+    def query(self, *entities):
+        return self
+
+    def filter(self, *conditions):
+        return self
+
+    def first(self):
+        return None
+
+    def count(self):
+        return 0
+
+
+@pytest.mark.parametrize("name", ["nobody@example.com", "nobody"])
+def test_a_name_no_assistant_has_is_asked_again(odk_view, name):
+    """The form list signs an assistant in through signed_in_assistant: by
+    email when the name is one, otherwise by assistant ID."""
+    view = odk_view(
+        'Digest username="%s", realm="formshare", nonce="n1", uri="/formList", '
+        'qop=auth, nc=00000001, cnonce="c1", response="r1", opaque="OPAQUE"' % name
+    )
+    assert view() == "processed"
+    view.request.dbsession = _NothingFound()
+    assert view.signed_in_assistant("P1") is None
+    assert _is_challenge(view.ask_for_credentials())
+
+
+def test_an_email_linked_to_an_assistant_names_it(monkeypatch):
+    """The app registers its models' module at start-up (environment.py):
+    map_from_schema reads a row's objects only from such a module."""
+    monkeypatch.setattr(model_schema, "_MODULES", [User.__module__])
+
+    class Row:  # map_from_schema tells a result row by its class's name
+        def _asdict(self):
+            return {
+                "User": User(user_id="u1", user_email="ana@example.com"),
+                "Collaborator": Collaborator(coll_uuid="uuid-ana", linked_user="u1"),
+            }
+
+    class _Found(_NothingFound):
+        def first(self):
+            return Row()
+
+    request = SimpleNamespace(dbsession=_Found())
+    assert get_assistant_uuid_with_email(request, "T1", "ana@example.com") == "uuid-ana"
 
 
 @pytest.mark.parametrize(

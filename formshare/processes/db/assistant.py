@@ -537,6 +537,11 @@ def get_odk_assistant_uuid(request, user, project, assistant):
 
 
 def get_assistant_uuid_with_email(request, tenant, assistant_email):
+    """The uuid of the tenant's assistant linked to the user with this
+    email, or None. No row is checked before map_from_schema, which gives {}
+    for one: an email no assistant has was a 500 on every ODK route
+    (KeyError 'coll_uuid', formshare.app, 2026-12-15), where an assistant ID
+    nobody has is asked for credentials again."""
     res = (
         request.dbsession.query(User, Collaborator)
         .filter(Collaborator.linked_user == User.user_id)
@@ -544,11 +549,9 @@ def get_assistant_uuid_with_email(request, tenant, assistant_email):
         .filter(User.user_email == assistant_email)
         .first()
     )
-    res = map_from_schema(res)
-    if res is not None:
-        return res["coll_uuid"]
-    else:
+    if res is None:
         return None
+    return map_from_schema(res)["coll_uuid"]
 
 
 def get_assistant_uuid(request, project, assistant):

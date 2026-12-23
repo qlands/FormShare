@@ -528,6 +528,57 @@ def test_the_marks_are_read_from_the_manifest_and_create_xml(tmp_path):
     }
 
 
+def test_a_question_in_a_loop_has_a_key_for_each_option(tmp_path):
+    # begin loop over <list>: the option is in an answer's key and in no
+    # xmlcode. A question outside the loop may have the name of one inside it.
+    # The manifests are as jxformtomysql writes them: a loop's own questions
+    # have their path below the option, those of a repeat in it the whole one.
+    (tmp_path / "manifest.xml").write_text(
+        """<?xml version="1.0" encoding="UTF-8"?><XMLSchemaManifest>
+        <table mysqlcode="maintable" xmlcode="main">
+          <field mysqlcode="kilos" xmlcode="kilos"/>
+          <table mysqlcode="harvest" xmlcode="farm/harvest" loop="true"
+                 loopitems="maize\u02e7beans">
+            <field mysqlcode="harvest" xmlcode="NONE"/>
+            <field mysqlcode="kilos" xmlcode="kilos" fs_encrypted="true"/>
+            <field mysqlcode="price" xmlcode="sale/price" fs_encrypted="true"/>
+            <field mysqlcode="notes" xmlcode="notes"/>
+            <table mysqlcode="season" xmlcode="farm/harvest/when/season"
+                   loop="true" loopitems="long\u02e7short">
+              <field mysqlcode="rain" xmlcode="rain" fs_encrypted="true"/>
+            </table>
+          </table>
+          <table mysqlcode="shop" xmlcode="shop" loop="true" loopitems="only">
+            <field mysqlcode="owner" xmlcode="owner" fs_encrypted="true"/>
+            <table mysqlcode="sale" xmlcode="shop/sale">
+              <field mysqlcode="buyer" xmlcode="shop/sale/who/buyer" fs_encrypted="true"/>
+            </table>
+          </table>
+          <table mysqlcode="member" xmlcode="member">
+            <field mysqlcode="mem_name" xmlcode="member/mem_name" fs_encrypted="true"/>
+            <table mysqlcode="debt" xmlcode="member/debt" loop="true" loopitems="bank">
+              <field mysqlcode="owed" xmlcode="owed" fs_encrypted="true"/>
+            </table>
+          </table>
+        </table></XMLSchemaManifest>""",
+        encoding="utf-8",
+    )
+    assert marked_xmlcodes(str(tmp_path / "manifest.xml")) == {
+        "farm/harvest/maize/kilos",
+        "farm/harvest/beans/kilos",
+        "farm/harvest/maize/sale/price",
+        "farm/harvest/beans/sale/price",
+        "farm/harvest/maize/when/season/long/rain",
+        "farm/harvest/maize/when/season/short/rain",
+        "farm/harvest/beans/when/season/long/rain",
+        "farm/harvest/beans/when/season/short/rain",
+        "shop/only/owner",
+        "shop/only/sale/who/buyer",
+        "member/mem_name",
+        "member/debt/bank/owed",
+    }
+
+
 # --- Against the installed RSTools ---------------------------------------------
 
 
@@ -543,7 +594,26 @@ def _odktools_path():
         return json.load(config_file).get("odktools.path", "")
 
 
-def _contract_form(tmp_path):
+CONTRACT_QUESTIONS = (
+    ["type", "name", "label", "fs_encrypted"],
+    ["text", "i_d", "ID", ""],
+    ["text", "farmer_name", "Name", "yes"],
+    ["integer", "age", "Age", "Yes"],
+    ["begin group", "hh", "Household", ""],
+    ["text", "phone", "Phone", "yes"],
+    ["text", "notes", "Notes", "no"],
+    ["end group", "", "", ""],
+    ["begin repeat", "member", "Member", ""],
+    ["text", "mem_name", "Name", "yes"],
+    ["integer", "mem_age", "Age", ""],
+    ["begin group", "contact", "Contact", ""],
+    ["text", "mem_phone", "Phone", "yes"],
+    ["end group", "", "", ""],
+    ["end repeat", "", "", ""],
+)
+
+
+def _contract_form(tmp_path, questions=CONTRACT_QUESTIONS, choices=()):
     """A form with marked questions at the top, in a group, in a repeat and
     in a group inside it, as FormShare turns a workbook into what RSTools
     reads: the XForm, the survey JSON, then jxformtomysql's manifest."""
@@ -556,24 +626,12 @@ def _contract_form(tmp_path):
     book = openpyxl.Workbook()
     survey = book.active
     survey.title = "survey"
-    for row in (
-        ["type", "name", "label", "fs_encrypted"],
-        ["text", "i_d", "ID", ""],
-        ["text", "farmer_name", "Name", "yes"],
-        ["integer", "age", "Age", "Yes"],
-        ["begin group", "hh", "Household", ""],
-        ["text", "phone", "Phone", "yes"],
-        ["text", "notes", "Notes", "no"],
-        ["end group", "", "", ""],
-        ["begin repeat", "member", "Member", ""],
-        ["text", "mem_name", "Name", "yes"],
-        ["integer", "mem_age", "Age", ""],
-        ["begin group", "contact", "Contact", ""],
-        ["text", "mem_phone", "Phone", "yes"],
-        ["end group", "", "", ""],
-        ["end repeat", "", "", ""],
-    ):
+    for row in questions:
         survey.append(row)
+    if choices:
+        sheet = book.create_sheet("choices")
+        for row in choices:
+            sheet.append(row)
     settings = book.create_sheet("settings")
     settings.append(["form_title", "form_id", "version"])
     settings.append(["Encryption contract", "enc", "1"])
@@ -698,6 +756,101 @@ def test_formshare_seals_the_answers_xmltojson_would_seal(tmp_path):
     assert _open(ours[("member/mem_name", 1)], private) == "Otieno & sons"
 
 
+LOOPS = (
+    ["type", "name", "label", "fs_encrypted"],
+    ["text", "i_d", "ID", ""],
+    ["integer", "kilos", "Kilos in all", ""],
+    ["begin loop over crops", "harvest", "Harvest", ""],
+    ["integer", "kilos", "Kilos", "yes"],
+    ["text", "notes", "Notes", ""],
+    ["begin group", "sale", "Sale", ""],
+    ["text", "buyer", "Buyer", "yes"],
+    ["end group", "", "", ""],
+    ["end loop", "", "", ""],
+    ["begin repeat", "member", "Member", ""],
+    ["text", "mem_name", "Name", ""],
+    ["begin loop over crops", "eats", "Eats", ""],
+    ["text", "why", "Why", "yes"],
+    ["end loop", "", "", ""],
+    ["end repeat", "", "", ""],
+)
+
+LOOPS_SUBMISSION = b"""<?xml version="1.0"?>
+<data id="enc" version="1"><i_d>A1</i_d><kilos>900</kilos><harvest><maize><kilos>120</kilos><notes>kept in clear</notes><sale><buyer>Otieno &amp; sons</buyer></sale></maize><beans><kilos/><notes/><sale><buyer>Wanjiru</buyer></sale></beans></harvest><member><mem_name>Ann</mem_name><eats><maize><why>cheap</why></maize><beans><why/></beans></eats></member><meta><instanceID>uuid:9f1c</instanceID></meta></data>
+"""
+
+
+def test_formshare_seals_the_answers_xmltojson_would_seal_in_a_loop(tmp_path):
+    from formshare.processes.db.encryption import seal_json_text
+    from formshare.processes.odk_audit import read_audit, seal_audit
+
+    choices = (
+        ["list_name", "name", "label"],
+        ["crops", "maize", "Maize"],
+        ["crops", "beans", "Beans"],
+    )
+    xform, manifest, _ = _contract_form(tmp_path, LOOPS, choices)
+    codes = {
+        field.get("mysqlcode"): field.get("xmlcode")
+        for field in etree.parse(str(manifest)).iter("field")
+    }
+    if codes["buyer"] != "sale/buyer":
+        pytest.skip("this jxformtomysql leaves a loop's groups out of an xmlcode")
+    marks = marked_xmlcodes(str(manifest))
+    private, public = _new_key()
+    # The key of every answer that is sealed, and the answer. The kilos
+    # outside the loop are not marked, and stay in clear.
+    answers = {
+        ("harvest/maize/kilos", None): "120",
+        ("harvest/maize/sale/buyer", None): "Otieno & sons",
+        ("harvest/beans/sale/buyer", None): "Wanjiru",
+        ("member/eats/maize/why", 0): "cheap",
+    }
+    # What xmltojson seals by itself, and what it is left with after FormShare
+    (tmp_path / "plain.xml").write_bytes(LOOPS_SUBMISSION)
+    theirs = _envelopes(
+        _xmltojson(xform, manifest, public, tmp_path / "plain.xml", tmp_path / "p.json")
+    )
+    sealed, count = seal_xml(LOOPS_SUBMISSION, marks, public)
+    (tmp_path / "sealed.xml").write_bytes(sealed)
+    data = _xmltojson(
+        xform, manifest, public, tmp_path / "sealed.xml", tmp_path / "s.json"
+    )
+    ours = _envelopes(data)
+    assert count == len(answers)
+    for envelopes in (theirs, ours):
+        assert {k: _open(v, private) for k, v in envelopes.items()} == answers
+    # xmltojson kept FormShare's envelopes: it found nothing left to seal
+    for envelope in ours.values():
+        assert envelope.encode() in sealed
+    assert (data["kilos"], data["harvest/maize/notes"]) == ("900", "kept in clear")
+
+    # The same submission sent as JSON
+    received = {
+        "kilos": 900,
+        "harvest/maize/kilos": 120,
+        "harvest/maize/sale/buyer": "Otieno & sons",
+        "harvest/beans/sale/buyer": "Wanjiru",
+        "member": [{"member/mem_name": "Ann", "member/eats/maize/why": "cheap"}],
+    }
+    kept, count = seal_json_text(json.dumps(received).encode(), marks, public)
+    kept = json.loads(kept)
+    assert count == len(answers) and kept["kilos"] == 900
+    assert {k: _open(v, private) for k, v in _envelopes(kept).items()} == answers
+
+    # And its audit.csv, where a question is a node
+    audit = (
+        b"event,node,start,end,old-value,new-value\n"
+        b"question,/data/kilos,1,2,,900\n"
+        b"question,/data/harvest/maize/sale/buyer,2,3,,Otieno\n"
+        b"question,/data/member[1]/eats/maize/why,3,4,,cheap\n"
+    )
+    kept, count = seal_audit(audit, marks, public)
+    values = [record[5] for record in read_audit(kept)[1]]
+    assert count == 2 and values[0] == "900"
+    assert [_open(value, private) for value in values[1:]] == ["Otieno", "cheap"]
+
+
 # --- A form's marks through its life (formshare.md section 6) -------------------
 
 from formshare.processes.db.encryption import (  # noqa: E402
@@ -733,11 +886,26 @@ def test_the_marks_of_a_survey_are_read_as_jxformtomysql_reads_them(tmp_path):
                     {"type": "decimal", "name": "mem_weight", "fs_encrypted": True},
                 ],
             },
+            {
+                "type": "loop",
+                "name": "harvest",
+                "fs_encrypted": "yes",
+                "columns": [{"name": "maize"}, {"name": "beans"}],
+                "children": [
+                    {"type": "integer", "name": "kilos", "fs_encrypted": "yes"}
+                ],
+            },
         ],
     }
     (tmp_path / "form.srv").write_text(json.dumps(survey))
-    # A repeat is not a question, and the mark is text, as pyxform writes it.
-    assert survey_marks(str(tmp_path / "form.srv")) == ["farmer", "age", "mem_name"]
+    # Neither a repeat nor a loop is a question, and the mark is text, as
+    # pyxform writes it.
+    assert survey_marks(str(tmp_path / "form.srv")) == [
+        "farmer",
+        "age",
+        "mem_name",
+        "kilos",
+    ]
 
 
 def test_what_a_dictionary_field_is():
@@ -772,6 +940,20 @@ def test_exit_39_is_told_question_by_question():
     assert (
         describe_invalid_encrypted_fields(etree.fromstring("<XMLResult/>"), _same) == []
     )
+
+
+def test_a_mark_on_a_group_is_told_to_go_on_its_questions():
+    # The row that begins a group, a repeat or a loop has no answer, and the
+    # mark does not reach the questions inside: jxformtomysql refuses it.
+    row = '<invalidField table="member" name="{0}_1" odktype="{0}" reason="{0}"/>'
+    report = "<XMLInvalidEncryptedFields>{}</XMLInvalidEncryptedFields>".format(
+        "".join(row.format(kind) for kind in ("group", "repeat", "loop"))
+    )
+    assert describe_invalid_encrypted_fields(etree.fromstring(report), _same) == [
+        '"{}_1" is a group, a repeat or a loop, so it has no answer to encrypt. '
+        "Mark each question inside it instead.".format(kind)
+        for kind in ("group", "repeat", "loop")
+    ]
 
 
 def test_enc_says_which_way_the_mark_changed():

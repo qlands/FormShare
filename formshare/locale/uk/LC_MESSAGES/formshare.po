@@ -3,8 +3,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: FormShare 3\n"
 "Report-Msgid-Bugs-To: https://github.com/qlands/FormShare/issues\n"
-"POT-Creation-Date: 2026-11-24 10:53-0500\n"
-"PO-Revision-Date: 2026-11-24 10:53-0500\n"
+"POT-Creation-Date: 2026-12-23 05:42-0500\n"
+"PO-Revision-Date: 2026-12-23 05:42-0500\n"
 "Last-Translator: tools/translations.py\n"
 "Language: uk\n"
 "Language-Team: uk\n"
@@ -394,6 +394,11 @@ msgstr "це файл (фото, аудіо, відео), який поки що
 #: formshare/processes/db/encryption.py
 msgid "The ODK you just submitted marks as encrypted (fs_encrypted) questions that cannot be encrypted:"
 msgstr "ODK, який ви щойно надіслали, позначає як зашифровані (fs_encrypted) питання, які не можна зашифрувати:"
+
+#: formshare/processes/db/encryption.py
+#, python-brace-format
+msgid "\"{}\" is a group, a repeat or a loop, so it has no answer to encrypt. Mark each question inside it instead."
+msgstr "\"{}\" — це група, повторення або цикл, тому для нього немає відповіді, яку потрібно шифрувати. Замість цього позначте кожне питання всередині нього."
 
 #: formshare/processes/db/encryption.py
 #, python-brace-format

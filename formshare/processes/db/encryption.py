@@ -28,8 +28,10 @@ made that these functions must accept.
 Which answers to seal is decided the way RSTools decides it: an answer's key
 is its path below the submission's root -- groups and repeats included, as
 ``household/member/age`` -- which is the key the submission's JSON gives it
-and the ``xmlcode`` the form's manifest gives the question. A question is
-marked when its field in the manifest says ``fs_encrypted="true"``.
+and the ``xmlcode`` the form's manifest gives the question. In a loop they
+differ: the option is in the key and not in the xmlcode (marked_xmlcodes). A
+question is marked when its field in the manifest says
+``fs_encrypted="true"``.
 """
 
 import base64
@@ -631,16 +633,43 @@ def seal_xml(xml, marked, public_key_text):
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8"), sealed
 
 
+# What separates the options of a loop in a manifest (loopitems).
+_LOOP_ITEMS = "\u02e7"
+
+
 def marked_xmlcodes(manifest_path):
-    """The xmlcode of every question a form's manifest marks, at any depth:
-    the keys whose answers are sealed."""
-    tree = etree.parse(manifest_path)
-    return {
-        field.get("xmlcode")
-        for field in tree.iter("field")
-        if field.get("fs_encrypted") == "true"
-        and field.get("xmlcode") not in (None, "", "NONE")
-    }
+    """The key of every answer a form's manifest marks, at any depth: the
+    answers that are sealed.
+
+    An answer's key is the path of its question, except in a loop (begin
+    loop over <list>). A loop asks its questions once for each option of its
+    list, and the option is in the key, harvest/maize/kilos, and in no
+    xmlcode. So a question in a loop has a key for each option: its path,
+    with the option after the path of every loop it is in."""
+    marked = set()
+    for field in etree.parse(manifest_path).iter("field"):
+        path = field.get("xmlcode")
+        if field.get("fs_encrypted") != "true" or path in (None, "", "NONE"):
+            continue
+        # A loop's own table has only what is below the option. A repeat
+        # inside a loop, which pyxform takes over a list of one option, has
+        # the whole path.
+        if field.getparent().get("loop") == "true":
+            path = "{}/{}".format(field.getparent().get("xmlcode"), path)
+        keys = [path]
+        # The innermost loop comes first, so an option goes in after the
+        # paths of the loops still to come, and leaves them where they were
+        for table in field.iterancestors("table"):
+            if table.get("loop") != "true":
+                continue
+            end = len(table.get("xmlcode"))
+            keys = [
+                "{}/{}{}".format(key[:end], option, key[end:])
+                for key in keys
+                for option in table.get("loopitems").split(_LOOP_ITEMS)
+            ]
+        marked.update(keys)
+    return marked
 
 
 def marked_columns(create_xml_path):
@@ -659,8 +688,9 @@ def marked_columns(create_xml_path):
 # A form's marks through its life (formshare.md section 6)
 # ---------------------------------------------------------------------------
 
-# The elements of a survey that hold questions rather than being one.
-_STRUCTURES = ("survey", "group", "repeat")
+# The elements of a survey that hold questions rather than being one. A mark
+# on the row that begins one is refused by jxformtomysql (exit 39).
+_STRUCTURES = ("survey", "group", "repeat", "loop")
 
 
 def survey_marks(survey_file):
@@ -743,6 +773,14 @@ def describe_invalid_encrypted_fields(root, translate):
     for a_field in report.findall("invalidField"):
         name = a_field.get("name", "")
         table = a_field.get("table", "")
+        if a_field.get("reason") in _STRUCTURES:
+            lines.append(
+                _(
+                    '"{}" is a group, a repeat or a loop, so it has no answer to '
+                    "encrypt. Mark each question inside it instead."
+                ).format(name)
+            )
+            continue
         reason = _reason(a_field.get("reason", ""), _)
         if table in ("", "maintable"):
             lines.append(
@@ -865,7 +903,7 @@ def encrypted_edit_message(translate, for_api=False):
 
 
 def manifest_marks(odk_dir, form_directory):
-    """The xmlcodes a form marks fs_encrypted, read from the manifest beside
+    """The keys of the answers a form encrypts, read from the manifest beside
     its create.xml: the upload check writes it there for a form in testing,
     and the repository build writes it again. Empty when the form marks
     nothing, or has no manifest (a form older than the marks)."""

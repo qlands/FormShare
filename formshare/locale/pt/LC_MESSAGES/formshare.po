@@ -3,8 +3,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: FormShare 3\n"
 "Report-Msgid-Bugs-To: https://github.com/qlands/FormShare/issues\n"
-"POT-Creation-Date: 2026-11-24 10:51-0500\n"
-"PO-Revision-Date: 2026-11-24 10:51-0500\n"
+"POT-Creation-Date: 2026-12-23 05:42-0500\n"
+"PO-Revision-Date: 2026-12-23 05:42-0500\n"
 "Last-Translator: tools/translations.py\n"
 "Language: pt_br\n"
 "Language-Team: pt_BR\n"
@@ -394,6 +394,11 @@ msgstr ""
 #: formshare/processes/db/encryption.py
 msgid "The ODK you just submitted marks as encrypted (fs_encrypted) questions that cannot be encrypted:"
 msgstr ""
+
+#: formshare/processes/db/encryption.py
+#, python-brace-format
+msgid "\"{}\" is a group, a repeat or a loop, so it has no answer to encrypt. Mark each question inside it instead."
+msgstr "\"{}\" é um grupo, uma repetição ou um loop, então não tem resposta para criptografar. Em vez disso, marque cada pergunta dentro dele."
 
 #: formshare/processes/db/encryption.py
 #, python-brace-format

@@ -64,6 +64,7 @@ from .steps.modify_config import t_e_s_t_modify_config
 from .steps.multilanguage_odk import t_e_s_t_multilanguage_odk
 from .steps.odk import t_e_s_t_odk
 from .steps.odk_audit import t_e_s_t_odk_audit
+from .steps.time_answers import t_e_s_t_time_answers
 from .steps.one_user_assistant import t_e_s_t_one_user_assistant
 from .steps.partners import t_e_s_t_partners
 from .steps.plugin_utility_functions import t_e_s_t_plugin_utility_functions
@@ -295,6 +296,8 @@ class FunctionalTests(unittest.TestCase):
             t_e_s_t_encryption_access(self.test_object)
             print("Testing a submission's ODK audit")
             t_e_s_t_odk_audit(self.test_object)
+            print("Testing the answers to a time question")
+            t_e_s_t_time_answers(self.test_object)
             print("Testing the export and import of published lists")
             t_e_s_t_list_transfer(self.test_object)
             print("Testing partners")
